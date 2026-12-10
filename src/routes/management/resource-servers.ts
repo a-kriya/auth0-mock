@@ -38,7 +38,7 @@ export function resourceServerRoutes(ctx: AppContext): Router {
         if (!rs) throw resourceServerNotFound();
         const body = ensureBody(req.body);
         if ('identifier' in body && body.identifier !== rs.identifier) {
-            throw badRequest("Payload validation error: 'identifier' cannot be changed");
+            throw badRequest("Payload validation error: 'Additional properties not allowed: identifier'.");
         }
         const changes = { ...body };
         delete changes.identifier;

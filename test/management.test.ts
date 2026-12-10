@@ -350,7 +350,7 @@ describe('Resource servers', () => {
         expect(res.body).toEqual({
             statusCode: 409,
             error: 'Conflict',
-            message: 'A resource server with the same identifier already exists',
+            message: 'A resource server already exists with identifer https://orders.example.com',
             errorCode: 'resource_server_conflict',
         });
     });
@@ -404,7 +404,7 @@ describe('Resource servers', () => {
         expect(changed.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Payload validation error: 'identifier' cannot be changed",
+            message: "Payload validation error: 'Additional properties not allowed: identifier'.",
             errorCode: 'invalid_body',
         });
         expect((await h.mgmt('GET', `/resource-servers/${ordersId}`)).body.identifier).toBe(

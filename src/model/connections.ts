@@ -7,7 +7,7 @@ import { optionalString, optionalStringArray, requireString } from './validate.t
 
 export function assertClientsExist(store: Store, clientIds: string[]): void {
     for (const id of clientIds) {
-        if (!store.clients.has(id)) throw badRequest(`Client '${id}' does not exist`, 'inexistent_client');
+        if (!store.clients.has(id)) throw badRequest(`Client not found: ${id}`, 'inexistent_client');
     }
 }
 

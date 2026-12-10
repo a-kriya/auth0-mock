@@ -1,4 +1,4 @@
-import { badRequest, conflict } from '../errors.ts';
+import { conflict, notFound } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Store } from '../store/store.ts';
@@ -93,11 +93,14 @@ export function clientGrantTypes(client: Entity): string[] {
 export function buildClientGrant(store: Store, input: Entity): Entity {
     const clientId = requireString(input, 'client_id');
     const audience = requireString(input, 'audience');
-    if (!store.clients.has(clientId)) throw badRequest(`Client '${clientId}' does not exist`, 'client_not_found');
+    if (!store.clients.has(clientId)) throw notFound('Client not found', 'inexistent_client');
     const resourceServer = store.resourceServerByIdentifier(audience);
-    if (!resourceServer) throw badRequest(`The audience '${audience}' is not a known resource server`);
+    if (!resourceServer) throw notFound(`No resource with identifier ${audience}`, 'inexistent_resource_server');
     if (store.clientGrants.find((g) => g.client_id === clientId && g.audience === audience)) {
-        throw conflict('Client grant already exists', 'client_grant_conflict');
+        throw conflict(
+            `A client grant already exists between ${clientId} and ${audience} with subject_type: client.`,
+            'client_grant_conflict'
+        );
     }
     // Auth0 does not validate grant scopes against the resource server's declared scopes (Terraform
     // creates grants and scopes in parallel, and grants may carry scopes the API never declared).

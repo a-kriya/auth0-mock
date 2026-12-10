@@ -32,7 +32,8 @@ export const managementAudience = (issuer: string): string => `${issuer}api/v2/`
 export function buildResourceServer(store: Store, input: Entity): Entity {
     const identifier = requireString(input, 'identifier');
     if (store.resourceServerByIdentifier(identifier)) {
-        throw conflict('A resource server with the same identifier already exists', 'resource_server_conflict');
+        // "identifer" is Auth0's spelling.
+        throw conflict(`A resource server already exists with identifer ${identifier}`, 'resource_server_conflict');
     }
     const id = optionalString(input, 'id') ?? store.pins.resourceServers[identifier] ?? generateId.resourceServerId();
     if (store.resourceServers.has(id)) throw conflict(`A resource server with id '${id}' already exists`);

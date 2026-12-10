@@ -351,12 +351,12 @@ describe('Client grants', () => {
             audience: API_AUDIENCE,
             scope: [],
         });
-        expect(unknownClient.status).toBe(400);
+        expect(unknownClient.status).toBe(404);
         expect(unknownClient.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: "Client 'nope' does not exist",
-            errorCode: 'client_not_found',
+            statusCode: 404,
+            error: 'Not Found',
+            message: 'Client not found',
+            errorCode: 'inexistent_client',
         });
 
         const unknownAudience = await h.mgmt('POST', '/client-grants', {
@@ -364,12 +364,12 @@ describe('Client grants', () => {
             audience: 'https://nope.example.com',
             scope: [],
         });
-        expect(unknownAudience.status).toBe(400);
+        expect(unknownAudience.status).toBe(404);
         expect(unknownAudience.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: "The audience 'https://nope.example.com' is not a known resource server",
-            errorCode: 'invalid_body',
+            statusCode: 404,
+            error: 'Not Found',
+            message: 'No resource with identifier https://nope.example.com',
+            errorCode: 'inexistent_resource_server',
         });
 
         const duplicate = await h.mgmt('POST', '/client-grants', {
@@ -381,7 +381,7 @@ describe('Client grants', () => {
         expect(duplicate.body).toEqual({
             statusCode: 409,
             error: 'Conflict',
-            message: 'Client grant already exists',
+            message: `A client grant already exists between ${tenant.clients.spa.client_id} and ${API_AUDIENCE} with subject_type: client.`,
             errorCode: 'client_grant_conflict',
         });
 
@@ -569,7 +569,7 @@ describe('Connections', () => {
         expect(badClients.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Client 'nope' does not exist",
+            message: 'Client not found: nope',
             errorCode: 'inexistent_client',
         });
         const missingStrategy = await h.mgmt('POST', '/connections', { name: 'x' });
@@ -635,7 +635,7 @@ describe('Connections', () => {
         expect(rename.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Payload validation error: 'name' and 'strategy' cannot be changed",
+            message: "Payload validation error: 'Additional properties not allowed: name'.",
             errorCode: 'invalid_body',
         });
         expect((await h.mgmt('PATCH', `/connections/${conn.id}`, { strategy: 'auth0' })).status).toBe(400);
@@ -706,7 +706,7 @@ describe('Connections', () => {
         expect(unknown.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Client 'nope' does not exist",
+            message: 'Client not found: nope',
             errorCode: 'inexistent_client',
         });
         const notArray = await h.mgmt('PATCH', path, { client_id: spa.client_id, status: true });
@@ -759,9 +759,11 @@ describe('Connections', () => {
     });
 
     it('DELETE /connections/:id', async () => {
-        expect((await h.mgmt('DELETE', `/connections/${conn.id}`)).status).toBe(204);
+        const deleted = await h.mgmt('DELETE', `/connections/${conn.id}`);
+        expect(deleted.status).toBe(202);
+        expect(deleted.body).toEqual({ deleted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) });
         expect((await h.mgmt('GET', `/connections/${conn.id}`)).status).toBe(404);
-        expect((await h.mgmt('DELETE', `/connections/${conn.id}`)).status).toBe(204);
+        expect((await h.mgmt('DELETE', `/connections/${conn.id}`)).status).toBe(202);
         expect((await h.mgmt('GET', '/connections')).body).toHaveLength(3);
     });
 });

@@ -50,8 +50,9 @@ export function connectionRoutes(ctx: AppContext): Router {
         const id = param(req, 'id');
         if (!store.connections.has(id)) throw connectionNotFound();
         const body = ensureBody(req.body);
-        if ('name' in body || 'strategy' in body) {
-            throw badRequest("Payload validation error: 'name' and 'strategy' cannot be changed");
+        const immutable = ['name', 'strategy'].filter((key) => key in body);
+        if (immutable.length > 0) {
+            throw badRequest(`Payload validation error: 'Additional properties not allowed: ${immutable.join(',')}'.`);
         }
         const changes = { ...body };
         delete changes.id;
@@ -65,7 +66,8 @@ export function connectionRoutes(ctx: AppContext): Router {
 
     router.delete('/connections/:id', requireScope('delete:connections'), (req, res) => {
         store.connections.delete(param(req, 'id'));
-        res.status(204).end();
+        // Auth0 deletes connections asynchronously and answers before it is done.
+        res.status(202).json({ deleted_at: new Date().toISOString() });
     });
 
     router.get('/connections/:id/clients', requireScope('read:connections'), (req, res) => {

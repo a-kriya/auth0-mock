@@ -205,6 +205,168 @@ describe('Users', () => {
         });
     });
 
+    it('rejects metadata object keys containing a dot, like Auth0', async () => {
+        const id = enc('auth0|carol');
+        const res = await h.mgmt('PATCH', `/users/${id}`, {
+            user_metadata: { prefs: { snapshot: { 'cloud|IFU|v1.2.0': 'https://example.com/ifu.pdf' } } },
+        });
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+            statusCode: 400,
+            error: 'Bad Request',
+            message:
+                'Fields with "." are not allowed, please remove all dotted fields. Example: user_metadata.prefs.snapshot.cloud|IFU|v1.2.0',
+            errorCode: 'invalid_body',
+        });
+
+        // dots inside values and array items are fine
+        const ok = await h.mgmt('PATCH', `/users/${id}`, {
+            user_metadata: { prefs: { snapshot: [{ key: 'cloud|IFU|v1.2.0', url: 'https://example.com/ifu.pdf' }] } },
+        });
+        expect(ok.status).toBe(200);
+        const cleaned = await h.mgmt('PATCH', `/users/${id}`, { user_metadata: { prefs: null } });
+        expect(cleaned.body.user_metadata).not.toHaveProperty('prefs');
+
+        const created = await h.mgmt('POST', '/users', {
+            connection: 'Username-Password-Authentication',
+            email: 'dotted@example.com',
+            password: PASSWORD,
+            app_metadata: { 'a.b': 1 },
+        });
+        expect(created.status).toBe(400);
+        expect(created.body.message).toContain('Example: app_metadata.a.b');
+    });
+
+    // Messages and precedence below were recorded from a real tenant with scripts/probe-auth0.ts.
+    const DOT = 'Fields with "." are not allowed, please remove all dotted fields. Example: ';
+    const DOLLAR = 'Fields with "$" are not allowed. Example: ';
+    const invalidBody = (message: string) => ({
+        statusCode: 400,
+        error: 'Bad Request',
+        message,
+        errorCode: 'invalid_body',
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+        [
+            'an array index in the path',
+            { user_metadata: { list: [{ ok: 1 }, { 'a.b': 1 }] } },
+            `${DOT}user_metadata.list.1.a.b`,
+        ],
+        ['nested array indexes', { user_metadata: { list: [[{ 'a.b': 1 }]] } }, `${DOT}user_metadata.list.0.0.a.b`],
+        ['a dotted key set to null', { user_metadata: { 'a.b': null } }, `${DOT}user_metadata.a.b`],
+        ['the first of two dotted keys', { user_metadata: { 'z.z': 1, 'a.b': 2 } }, `${DOT}user_metadata.z.z`],
+        [
+            'app_metadata before user_metadata',
+            { user_metadata: { 'u.u': 1 }, app_metadata: { 'a.a': 1 } },
+            `${DOT}app_metadata.a.a`,
+        ],
+        ['a dollar sign anywhere in a key', { user_metadata: { a$b: 1 } }, `${DOLLAR}user_metadata.a$b`],
+        ['a nested dollar key', { user_metadata: { list: [{ $a: 1 }] } }, `${DOLLAR}user_metadata.list.0.$a`],
+        ['whichever invalid key comes first', { user_metadata: { $a: 1, 'a.b': 1 } }, `${DOLLAR}user_metadata.$a`],
+        [
+            'an empty key',
+            { user_metadata: { '': 1 } },
+            'Empty field names are not allowed, please remove all empty fields. Example: user_metadata.<empty>',
+        ],
+        [
+            'an invalid key before a taken email',
+            { user_metadata: { 'a.b': 1 }, email: 'alice@example.com' },
+            `${DOT}user_metadata.a.b`,
+        ],
+        [
+            'a string as user_metadata',
+            { user_metadata: 'oops' },
+            "Payload validation error: 'Expected type object,null but found type string' on property user_metadata (User metadata to which this user has read/write access).",
+        ],
+        [
+            'an integer as user_metadata',
+            { user_metadata: 5 },
+            "Payload validation error: 'Expected type object,null but found type integer' on property user_metadata (User metadata to which this user has read/write access).",
+        ],
+        [
+            'an array as app_metadata',
+            { app_metadata: [1, 2] },
+            "Payload validation error: 'Expected type object,null but found type array' on property app_metadata (User metadata to which this user has read-only access).",
+        ],
+        [
+            'a reserved app_metadata name',
+            { app_metadata: { ok: 1, email: 'x' } },
+            "Payload validation error: 'Invalid property app_metadata.email'.",
+        ],
+        [
+            'type and reserved-name problems together, ahead of an invalid key',
+            { user_metadata: 'oops', app_metadata: { email: 'x', 'a.b': 1 } },
+            "Payload validation error: 'Invalid property app_metadata.email'. (also) Payload validation error: 'Expected type object,null but found type string' on property user_metadata (User metadata to which this user has read/write access).",
+        ],
+    ])('PATCH rejects metadata with %s', async (_label, body, message) => {
+        const id = enc('auth0|carol');
+        const before = await h.mgmt('GET', `/users/${id}`);
+        const res = await h.mgmt('PATCH', `/users/${id}`, body);
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual(invalidBody(message));
+        expect((await h.mgmt('GET', `/users/${id}`)).body).toEqual(before.body);
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+        [
+            'an invalid key before a taken email',
+            { email: 'alice@example.com', app_metadata: { 'a.b': 1 } },
+            `${DOT}app_metadata.a.b`,
+        ],
+        [
+            'an invalid key before an unknown connection',
+            { connection: 'missing', user_metadata: { $a: 1 } },
+            `${DOLLAR}user_metadata.$a`,
+        ],
+        [
+            'null user_metadata',
+            { user_metadata: null },
+            "Payload validation error: 'Expected type object but found type null' on property user_metadata (Data related to the user that does not affect the application's core functionality).",
+        ],
+        [
+            'a string as app_metadata',
+            { app_metadata: 'oops' },
+            "Payload validation error: 'Expected type object but found type string' on property app_metadata (Data related to the user that does affect the application's core functionality).",
+        ],
+        [
+            'a reserved app_metadata name',
+            { app_metadata: { email: 'x' } },
+            "Payload validation error: 'Invalid property app_metadata.email'.",
+        ],
+    ])('POST rejects metadata with %s', async (_label, body, message) => {
+        const res = await h.mgmt('POST', '/users', {
+            connection: CONNECTION,
+            email: 'invalid-metadata@example.com',
+            password: PASSWORD,
+            ...body,
+        });
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual(invalidBody(message));
+    });
+
+    it('PATCH clears metadata with an empty object and leaves absent metadata absent on null', async () => {
+        const created = await h.mgmt('POST', '/users', {
+            connection: CONNECTION,
+            email: 'empty-metadata@example.com',
+            password: PASSWORD,
+        });
+        const id = enc(created.body.user_id);
+        const nulled = await h.mgmt('PATCH', `/users/${id}`, { user_metadata: null, app_metadata: null });
+        expect(nulled.status).toBe(200);
+        expect(nulled.body).not.toHaveProperty('user_metadata');
+        expect(nulled.body).not.toHaveProperty('app_metadata');
+        await h.mgmt('PATCH', `/users/${id}`, { app_metadata: { plan: 'free' } });
+        const removed = await h.mgmt('PATCH', `/users/${id}`, { app_metadata: null });
+        expect(removed.body).not.toHaveProperty('app_metadata');
+
+        await h.mgmt('PATCH', `/users/${id}`, { user_metadata: { keep: 1, also: 2 } });
+        const emptied = await h.mgmt('PATCH', `/users/${id}`, { user_metadata: {} });
+        expect(emptied.status).toBe(200);
+        expect(emptied.body.user_metadata).toEqual({});
+        expect((await h.mgmt('DELETE', `/users/${id}`)).status).toBe(204);
+    });
+
     it('PATCH merges metadata one level deep (null deletes) and replaces other fields', async () => {
         const id = enc('auth0|carol');
         const first = await h.mgmt('PATCH', `/users/${id}`, {
@@ -227,7 +389,8 @@ describe('Users', () => {
         expect(second.body.app_metadata).toEqual({ type: 'internal', nested: { b: 2 } });
 
         const cleared = await h.mgmt('PATCH', `/users/${id}`, { user_metadata: null });
-        expect(cleared.body.user_metadata).toEqual({});
+        // null removes the property; an empty object would leave `{}`.
+        expect(cleared.body).not.toHaveProperty('user_metadata');
         expect(cleared.body.app_metadata).toEqual({ type: 'internal', nested: { b: 2 } });
 
         const ignored = await h.mgmt('PATCH', `/users/${id}`, {
@@ -289,11 +452,11 @@ describe('Users', () => {
         expect(onlyFlag.body).toMatchObject({ email: 'carol.verified@example.com', email_verified: false });
 
         const duplicate = await h.mgmt('PATCH', `/users/${id}`, { email: 'alice@example.com' });
-        expect(duplicate.status).toBe(409);
+        expect(duplicate.status).toBe(400);
         expect(duplicate.body).toEqual({
-            statusCode: 409,
-            error: 'Conflict',
-            message: 'The user already exists.',
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'The specified new email already exists',
             errorCode: 'auth0_idp_error',
         });
         expect((await h.mgmt('PATCH', `/users/${id}`, { email: 'CAROL.VERIFIED@example.com' })).status).toBe(200);

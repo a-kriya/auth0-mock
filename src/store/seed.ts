@@ -3,7 +3,7 @@ import { buildClient, buildClientGrant } from '../model/clients.ts';
 import { buildConnection } from '../model/connections.ts';
 import { buildResourceServer, ensureManagementResourceServer } from '../model/resource-servers.ts';
 import { buildRole } from '../model/roles.ts';
-import { buildUser, findUserByEmail, hashPassword } from '../model/users.ts';
+import { buildUser, findUserByEmail, hashPassword, validateUserMetadata } from '../model/users.ts';
 import type { Entity } from './collection.ts';
 import type { Snapshot, Store, TriggerBinding } from './store.ts';
 import { isPlainObject } from '../util/merge.ts';
@@ -130,6 +130,7 @@ function importUser(store: Store, item: Entity): void {
     if (Array.isArray(rest.identities) && typeof rest.user_id === 'string') {
         // Complete record (snapshot export). Re-hash a plain password when one is given.
         user = { ...rest };
+        validateUserMetadata(user, 'update');
         if (typeof password === 'string') user.password_hash = hashPassword(password);
         const now = new Date().toISOString();
         user.created_at ??= now;
@@ -145,8 +146,14 @@ function importUser(store: Store, item: Entity): void {
                 : typeof rest.email === 'string'
                   ? findUserByEmail(store, rest.email, connectionName)
                   : undefined;
+        // The existing user is removed first so `buildUser` does not report it as a conflict.
         if (existing) store.users.delete(String(existing.user_id));
-        user = store.users.insert(buildUser(store, input));
+        try {
+            user = store.users.insert(buildUser(store, input));
+        } catch (error) {
+            if (existing) store.users.put(existing);
+            throw error;
+        }
         if (existing) store.userRoles.set(String(user.user_id), store.userRoles.get(String(existing.user_id)) ?? []);
     }
     if (Array.isArray(roles)) {

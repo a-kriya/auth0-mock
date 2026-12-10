@@ -3,7 +3,8 @@ import { badRequest, conflict } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Store } from '../store/store.ts';
-import { optionalString, requireString } from './validate.ts';
+import { isPlainObject } from '../util/merge.ts';
+import { jsonTypeName, optionalString, rejectInvalidFieldNames, requireString } from './validate.ts';
 
 const SCRYPT = { N: 1024, r: 8, p: 1 };
 
@@ -55,7 +56,74 @@ export function publicUser(store: Store, user: Entity): Entity {
     return view;
 }
 
+/** Auth0 checks `app_metadata` before `user_metadata`, whatever their order in the body. */
+const METADATA_KEYS = ['app_metadata', 'user_metadata'] as const;
+
+/** Names Auth0 refuses at the top level of `app_metadata`. */
+const RESERVED_APP_METADATA = new Set([
+    '__tenant',
+    '_id',
+    'blocked',
+    'clientID',
+    'created_at',
+    'email_verified',
+    'email',
+    'globalClientID',
+    'global_client_id',
+    'identities',
+    'lastIP',
+    'lastLogin',
+    'loginsCount',
+    'metadata',
+    'multifactor_last_modified',
+    'multifactor',
+    'updated_at',
+    'user_id',
+]);
+
+/** Property descriptions Auth0 appends to type errors; they differ between POST and PATCH. */
+const METADATA_DESCRIPTIONS = {
+    create: {
+        user_metadata: "Data related to the user that does not affect the application's core functionality",
+        app_metadata: "Data related to the user that does affect the application's core functionality",
+    },
+    update: {
+        user_metadata: 'User metadata to which this user has read/write access',
+        app_metadata: 'User metadata to which this user has read-only access',
+    },
+};
+
+/** Reject metadata keys Auth0 cannot store. Used by every path that writes user metadata. */
+function rejectInvalidMetadataKeys(entity: Entity): void {
+    for (const key of METADATA_KEYS) rejectInvalidFieldNames(entity[key], key);
+}
+
+/**
+ * Validate `user_metadata` / `app_metadata` the way the Management API does (order and wording recorded from
+ * a real tenant): wrong types and reserved `app_metadata` names are reported first and together, then key
+ * names. PATCH accepts `null`; POST does not.
+ */
+export function validateUserMetadata(entity: Entity, mode: 'create' | 'update'): void {
+    const problems: string[] = [];
+    for (const key of METADATA_KEYS) {
+        const value = entity[key];
+        if (value === undefined || (value === null && mode === 'update')) continue;
+        if (!isPlainObject(value)) {
+            const expected = mode === 'update' ? 'object,null' : 'object';
+            problems.push(
+                `Payload validation error: 'Expected type ${expected} but found type ${jsonTypeName(value)}' on property ${key} (${METADATA_DESCRIPTIONS[mode][key]}).`
+            );
+        } else if (key === 'app_metadata') {
+            const reserved = Object.keys(value).find((name) => RESERVED_APP_METADATA.has(name));
+            if (reserved) problems.push(`Payload validation error: 'Invalid property app_metadata.${reserved}'.`);
+        }
+    }
+    if (problems.length > 0) throw badRequest(problems.join(' (also) '));
+    rejectInvalidMetadataKeys(entity);
+}
+
 export function buildUser(store: Store, input: Entity): Entity {
+    validateUserMetadata(input, 'create');
     const connectionName = requireString(input, 'connection');
     const connection = store.connectionByName(connectionName);
     if (!connection) throw badRequest('The connection does not exist.', 'inexistent_connection');
@@ -122,6 +190,7 @@ export function userPatchChanges(store: Store, user: Entity, body: Entity): Enti
         if (ignored.has(key) || value === undefined) continue;
         changes[key] = value;
     }
+    validateUserMetadata(changes, 'update');
     if ('password' in changes) {
         const password = requireString(body, 'password');
         changes.password_hash = hashPassword(password);
@@ -131,7 +200,9 @@ export function userPatchChanges(store: Store, user: Entity, body: Entity): Enti
     if ('email' in changes) {
         const email = requireString(body, 'email').toLowerCase();
         const other = findUserByEmail(store, email, userConnection(user));
-        if (other && other.user_id !== user.user_id) throw conflict('The user already exists.', 'auth0_idp_error');
+        if (other && other.user_id !== user.user_id) {
+            throw badRequest('The specified new email already exists', 'auth0_idp_error');
+        }
         changes.email = email;
         if (!('email_verified' in body)) changes.email_verified = false;
     }

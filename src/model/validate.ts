@@ -50,3 +50,38 @@ export function applyFields<T extends Entity>(item: T, query: Record<string, unk
     }
     return out;
 }
+
+/**
+ * Auth0 stores metadata in a document database and rejects object keys that are empty or contain `.` or `$`,
+ * at any depth. The first offending key in document order is reported, with array indexes in its path.
+ * Messages were recorded from a real tenant.
+ */
+export function rejectInvalidFieldNames(value: unknown, path: string): void {
+    if (Array.isArray(value)) {
+        value.forEach((item, index) => rejectInvalidFieldNames(item, `${path}.${index}`));
+        return;
+    }
+    if (!isPlainObject(value)) return;
+    for (const [key, child] of Object.entries(value)) {
+        if (key === '') {
+            throw badRequest(
+                `Empty field names are not allowed, please remove all empty fields. Example: ${path}.<empty>`
+            );
+        }
+        if (key.includes('.')) {
+            throw badRequest(
+                `Fields with "." are not allowed, please remove all dotted fields. Example: ${path}.${key}`
+            );
+        }
+        if (key.includes('$')) throw badRequest(`Fields with "$" are not allowed. Example: ${path}.${key}`);
+        rejectInvalidFieldNames(child, `${path}.${key}`);
+    }
+}
+
+/** The type name Auth0's payload validation reports for a JSON value. */
+export function jsonTypeName(value: unknown): string {
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return 'array';
+    if (typeof value === 'number') return Number.isInteger(value) ? 'integer' : 'number';
+    return typeof value;
+}

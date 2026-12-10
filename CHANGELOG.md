@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- User metadata is validated as Auth0 does. Keys that are empty or contain `.` or `$` are rejected at any
+  depth, as are metadata that is not an object and the reserved `app_metadata` names, with Auth0's messages and
+  precedence. Seeds and snapshots are validated the same way, and a failed seed entry no longer removes the
+  user it would have replaced.
+- `PATCH /users/:id`: `null` metadata removes the property and an empty object clears it (also for
+  `client_metadata`); a taken email answers 400 "The specified new email already exists".
+
 ## 0.1.2 (2026-10-08)
 
 - ID tokens issued by the `password` / `password-realm` grants (and refreshes of them) always include the basic

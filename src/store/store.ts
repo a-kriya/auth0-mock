@@ -271,6 +271,7 @@ export class Store {
         idField: 'user_id',
         timestamps: true,
         mergeKeys: ['user_metadata', 'app_metadata'],
+        nullRemovesMergeKeys: true,
     });
     readonly userRoles = new Map<string, string[]>();
     readonly userPermissions = new Map<string, Permission[]>();

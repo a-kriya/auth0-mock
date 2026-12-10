@@ -10,6 +10,8 @@ export interface CollectionOptions {
     timestamps?: boolean;
     /** Keys whose values are merged one level deep on patch (Auth0 metadata semantics) instead of replaced. */
     mergeKeys?: string[];
+    /** On patch, `null` for a merge key removes the property instead of leaving an empty object. */
+    nullRemovesMergeKeys?: boolean;
 }
 
 export interface PatchOptions {
@@ -25,6 +27,7 @@ export class Collection<T extends Entity = Entity> {
     readonly idField: string;
     private readonly timestamps: boolean;
     private readonly mergeKeys: Set<string>;
+    private readonly nullRemovesMergeKeys: boolean;
     private readonly items = new Map<string, T>();
 
     constructor(name: string, options: CollectionOptions) {
@@ -32,6 +35,7 @@ export class Collection<T extends Entity = Entity> {
         this.idField = options.idField;
         this.timestamps = options.timestamps ?? false;
         this.mergeKeys = new Set(options.mergeKeys ?? []);
+        this.nullRemovesMergeKeys = options.nullRemovesMergeKeys ?? false;
     }
 
     get size(): number {
@@ -95,7 +99,10 @@ export class Collection<T extends Entity = Entity> {
         return clone(item);
     }
 
-    /** Auth0 PATCH: top-level properties are replaced, `mergeKeys` are merged one level, `null` deletes on merge keys. */
+    /**
+     * Auth0 PATCH: top-level properties are replaced, `mergeKeys` are merged one level (a `null` value deletes
+     * that key, an empty object clears them all).
+     */
     patch(id: string, changes: Entity, options: PatchOptions = {}): T {
         const current = this.items.get(id);
         if (!current) throw notFound(`The ${this.name.replace(/s$/, '')} does not exist`);
@@ -103,8 +110,11 @@ export class Collection<T extends Entity = Entity> {
         const next: Entity = { ...current };
         for (const [key, value] of Object.entries(changes)) {
             if (key === this.idField || value === undefined) continue;
-            if (merge.has(key) && (isPlainObject(value) || value === null)) {
-                next[key] = value === null ? {} : mergeShallow(current[key], value);
+            if (merge.has(key) && value === null && this.nullRemovesMergeKeys) {
+                delete next[key];
+            } else if (merge.has(key) && (isPlainObject(value) || value === null)) {
+                const cleared = value === null || Object.keys(value).length === 0;
+                next[key] = cleared ? {} : mergeShallow(current[key], value);
             } else {
                 next[key] = clone(value);
             }

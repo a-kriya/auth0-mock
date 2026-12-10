@@ -72,6 +72,52 @@ describe('declarative seed import', () => {
         expect(clients.body.map((c: { name: string }) => c.name).sort()).toEqual(['Example Backend', 'Example SPA']);
     });
 
+    it('rejects a dotted metadata key without removing the user the entry would replace', async () => {
+        const before = await h.mgmt('GET', '/users/auth0%7Calice');
+        expect(() =>
+            h.mock.importSeed({
+                version: 1,
+                users: [
+                    {
+                        connection: 'Username-Password-Authentication',
+                        email: 'alice@example.com',
+                        password: 'Passw0rd!Passw0rd!',
+                        app_metadata: { 'a.b': 1 },
+                    },
+                ],
+            })
+        ).toThrow('Example: app_metadata.a.b');
+        const after = await h.mgmt('GET', '/users/auth0%7Calice');
+        expect(after.status).toBe(200);
+        expect(after.body).toEqual(before.body);
+        const roles = await h.mgmt('GET', '/users/auth0%7Calice/roles');
+        expect(roles.body.map((r: { name: string }) => r.name)).toEqual(['Administrator']);
+    });
+
+    it('rejects a dotted metadata key in a complete user record', async () => {
+        expect(() =>
+            h.mock.importSeed({
+                version: 1,
+                users: [
+                    {
+                        user_id: 'auth0|dotted',
+                        email: 'dotted@example.com',
+                        identities: [
+                            {
+                                connection: 'Username-Password-Authentication',
+                                user_id: 'dotted',
+                                provider: 'auth0',
+                                isSocial: false,
+                            },
+                        ],
+                        user_metadata: { prefs: { 'v1.2': 'x' } },
+                    },
+                ],
+            })
+        ).toThrow('Example: user_metadata.prefs.v1.2');
+        expect((await h.mgmt('GET', '/users/auth0%7Cdotted')).status).toBe(404);
+    });
+
     it('boots from the seed when configured and reloads it on reset', async () => {
         const seeded = await startMock({ seed: new URL('../examples/seed.json', import.meta.url).pathname });
         try {

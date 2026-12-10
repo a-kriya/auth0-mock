@@ -211,9 +211,8 @@ exports.onExecutePostLogin = async (event, api) => {
 };`
         );
         const res = await login('alice@example.com');
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(500);
         expect(res.body.error).toBe('access_denied');
-        expect(res.body.error_description).toContain(`Action '${inside}' failed`);
         expect(res.body.error_description).toContain("Module 'axios' is not available");
 
         await h.mgmt('PATCH', BINDINGS, { bindings: [] });
@@ -225,9 +224,8 @@ exports.onExecutePostLogin = async (event, api) => {
 exports.onExecutePostLogin = async (event, api) => {};`
         );
         const topLevel = await login('alice@example.com');
-        expect(topLevel.status).toBe(403);
+        expect(topLevel.status).toBe(500);
         expect(topLevel.body.error).toBe('access_denied');
-        expect(topLevel.body.error_description).toContain(`Action '${top}' failed`);
         expect(topLevel.body.error_description).toContain("Module 'axios' is not available");
     });
 
@@ -318,6 +316,68 @@ exports.onExecutePostLogin = async (event, api) => {
         expect(accessClaim(second.body)).toEqual({ ...expected, logins: 1 });
     });
 
+    // Recorded from a real tenant: metadata from all actions is stored in one update when the flow ends.
+    it('fails the login and stores nothing when an action sets a metadata key Auth0 cannot store', async () => {
+        await deployPostLoginAction(
+            h,
+            name('valid-key'),
+            `exports.onExecutePostLogin = async (event, api) => { api.user.setAppMetadata('storedTogether', 1); };`
+        );
+        await deployPostLoginAction(
+            h,
+            name('dotted-key'),
+            `exports.onExecutePostLogin = async (event, api) => {
+  if (event.request.body.scope.includes('nested')) api.user.setAppMetadata('prefs', { 'a.b': 1 });
+  else if (event.request.body.scope.includes('dollar')) api.user.setUserMetadata('$a', 1);
+  else if (event.request.body.scope.includes('reserved')) api.user.setAppMetadata('email', 'x');
+  else if (event.request.body.scope.includes('dotted')) api.user.setAppMetadata('a.b', 1);
+};`
+        );
+        const DOT = 'user update failed: Fields with "." are not allowed, please remove all dotted fields. Example: ';
+        const cases = [
+            ['openid dotted', `${DOT}app_metadata.a.b`],
+            ['openid nested', `${DOT}app_metadata.prefs.a.b`],
+            ['openid dollar', 'user update failed: Fields with "$" are not allowed. Example: user_metadata.$a'],
+            ['openid reserved', "user update failed: Payload validation error: 'Invalid property app_metadata.email'."],
+        ] as const;
+        for (const [scope, description] of cases) {
+            const failed = await login('alice@example.com', { scope });
+            expect(failed.status).toBe(500);
+            expect(failed.body).toEqual({ error: 'access_denied', error_description: description });
+            const alice = await userOf(t.users.alice);
+            expect(alice.app_metadata).not.toHaveProperty('storedTogether');
+            expect(alice.app_metadata).not.toHaveProperty('prefs');
+            expect(alice.user_metadata ?? {}).not.toHaveProperty('$a');
+        }
+
+        const ok = await login('alice@example.com');
+        expect(ok.status).toBe(200);
+        expect((await userOf(t.users.alice)).app_metadata.storedTogether).toBe(1);
+    });
+
+    it('ignores restricted claim names and removes metadata left without any key', async () => {
+        await h.mgmt('PATCH', `/users/${encodeURIComponent(t.users.bob)}`, { app_metadata: { only: 1 } });
+        await deployPostLoginAction(
+            h,
+            name('restricted-claims'),
+            `exports.onExecutePostLogin = async (event, api) => {
+  api.idToken.setCustomClaim('sub', 'someone-else');
+  api.accessToken.setCustomClaim('aud', 'elsewhere');
+  api.accessToken.setCustomClaim('https://auth0.com/claim', 'x');
+  api.accessToken.setCustomClaim('${CLAIM}', 'kept');
+  api.user.setAppMetadata('only', null);
+};`
+        );
+        const res = await login('bob@example.com');
+        expect(res.status).toBe(200);
+        const access = decodeJwt(res.body.access_token);
+        expect(decodeJwt(res.body.id_token).sub).toBe(t.users.bob);
+        expect(access.aud).toEqual([API_AUDIENCE, `${h.issuer}userinfo`]);
+        expect(access).not.toHaveProperty('https://auth0.com/claim');
+        expect(access[CLAIM]).toBe('kept');
+        expect(await userOf(t.users.bob)).not.toHaveProperty('app_metadata');
+    });
+
     it('api.access.deny rejects the login, keeps earlier metadata and stops later actions', async () => {
         await deployPostLoginAction(
             h,
@@ -340,7 +400,7 @@ exports.onExecutePostLogin = async (event, api) => {
 
         const loginsBefore = (await userOf(t.users.bob)).logins_count ?? 0;
         const denied = await login('bob@example.com');
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(500);
         expect(denied.body).toEqual({ error: 'access_denied', error_description: 'User has no roles' });
         const bob = await userOf(t.users.bob);
         expect(bob.app_metadata).toEqual({ deniedAt: 'first-action' });
@@ -368,10 +428,9 @@ exports.onExecutePostLogin = async (event, api) => {
             `exports.onExecutePostLogin = async (event, api) => { throw new Error('kaboom'); };`
         );
         const res = await login('alice@example.com');
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(500);
         expect(res.body.error).toBe('access_denied');
-        expect(res.body.error_description).toContain(`Action '${boom}' failed`);
-        expect(res.body.error_description).toContain('kaboom');
+        expect(res.body.error_description).toBe('kaboom');
     });
 
     it('api.validation.error uses the given error code', async () => {
@@ -383,7 +442,7 @@ exports.onExecutePostLogin = async (event, api) => {
 };`
         );
         const res = await login('alice@example.com');
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(500);
         expect(res.body).toEqual({ error: 'invalid_email_domain', error_description: 'Email domain not allowed' });
     });
 
@@ -481,7 +540,7 @@ exports.onExecutePostLogin = async (event, api) => {
         });
         expect(bound.status).toBe(200);
         const denied = await login('alice@example.com');
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(500);
         expect(denied.body).toEqual({ error: 'access_denied', error_description: 'nope' });
 
         // Unbound again: stops running.
@@ -512,7 +571,7 @@ exports.onExecutePostLogin = async (event, api) => {
             name('deny-everything'),
             `exports.onExecutePostLogin = async (event, api) => { api.access.deny('nope'); };`
         );
-        expect((await login('alice@example.com')).status).toBe(403);
+        expect((await login('alice@example.com')).status).toBe(500);
         const res = await h.token({
             grant_type: 'client_credentials',
             client_id: t.clients.backend.client_id,
@@ -595,12 +654,12 @@ exports.onExecutePostLogin = async (event, api) => {
         expect(user.logins_count).toBe(1);
 
         const denied = await login('nobody@example.com');
-        expect(denied.status).toBe(403);
+        expect(denied.status).toBe(500);
         expect(denied.body).toEqual({ error: 'access_denied', error_description: 'User has no roles' });
         expect((await userOf(nobody.body.user_id)).app_metadata).toBeUndefined();
 
         const wrongApp = await login('internal@example.com', { client_id: otherApp.body.client_id });
-        expect(wrongApp.status).toBe(403);
+        expect(wrongApp.status).toBe(500);
         expect(wrongApp.body).toEqual({ error: 'access_denied', error_description: 'Unauthorized' });
     });
 });

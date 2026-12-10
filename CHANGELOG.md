@@ -8,6 +8,10 @@
   user it would have replaced.
 - `PATCH /users/:id`: `null` metadata removes the property and an empty object clears it (also for
   `client_metadata`); a taken email answers 400 "The specified new email already exists".
+- Post-login Actions: metadata set by the actions is stored once, when the flow ends, and a write Auth0
+  would reject fails the login with `user update failed: …`. On the password grants a denied or failed flow
+  answers 500, a thrown error is reported with its own message, restricted claim names are ignored by
+  `setCustomClaim`, and metadata left without any key is removed.
 
 ## 0.1.2 (2026-10-08)
 

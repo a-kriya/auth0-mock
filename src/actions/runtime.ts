@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import type { AppContext } from '../context.ts';
 import { describePermissions } from '../model/roles.ts';
-import { publicUser, userPatchChanges } from '../model/users.ts';
+import { publicUser, userPatchChanges, validateUserMetadata } from '../model/users.ts';
 import type { Entity } from '../store/collection.ts';
 import { isPlainObject, mergeShallow } from '../util/merge.ts';
 
@@ -27,7 +27,8 @@ export interface PostLoginInput {
 }
 
 export interface PostLoginResult {
-    denied?: { reason: string; code: string };
+    /** `status` is set when Auth0 answers the token endpoint with something other than 403. */
+    denied?: { reason: string; code: string; status?: number };
     accessTokenClaims: Record<string, unknown>;
     idTokenClaims: Record<string, unknown>;
     scopeAdjustments: { add: string[]; remove: string[] };
@@ -173,6 +174,21 @@ function errorMessage(error: unknown): string {
     return String(error);
 }
 
+/** Claims Auth0 does not let an action set; `setCustomClaim` ignores them and the login carries on. */
+const RESTRICTED_CLAIMS = new Set(
+    (
+        'acr act active amr at_hash ath attest aud auth_time authorization_details azp c_hash client_id cnf cty dest ' +
+        'entitlements events exp groups gty htm htu iat internalService iss jcard jku jti jwe jwk kid may_act mky nbf ' +
+        'nonce object_id org_id org_name orig origid permissions roles rph s_hash sid sip_callid sip_cseq_num sip_date ' +
+        'sip_from_tag sip_via_branch sub sub_jwk toe txn typ uuid vot vtm x5t#S256'
+    ).split(' ')
+);
+const RESTRICTED_NAMESPACES = /^(urn:auth0|https?:\/\/([^/]+\.)?(auth0\.com|webtask\.io|webtask\.run)(\/|$))/;
+
+function isRestrictedClaim(name: string): boolean {
+    return RESTRICTED_CLAIMS.has(name) || RESTRICTED_NAMESPACES.test(name);
+}
+
 class DenyError extends Error {
     readonly code: string;
     constructor(code: string, reason: string) {
@@ -210,13 +226,10 @@ export async function runPostLogin(ctx: AppContext, input: PostLoginInput): Prom
             loaded = loadAction(ctx, version);
         } catch (error) {
             // A module-level failure (e.g. a top-level require of an unavailable package) fails the login
-            // like a thrown handler does, instead of escaping as a 500.
+            // like a thrown handler does.
             const actionName = String((version.action as Entity | undefined)?.name ?? version.action_id);
             ctx.log.error(`[action ${actionName}] failed to load:`, error);
-            result.denied = {
-                code: 'access_denied',
-                reason: `Action '${actionName}' failed: ${errorMessage(error)}`,
-            };
+            result.denied = { code: 'access_denied', reason: errorMessage(error) };
             break;
         }
         if (!loaded) continue;
@@ -262,10 +275,11 @@ export async function runPostLogin(ctx: AppContext, input: PostLoginInput): Prom
                 : {}),
             stats: { logins_count: typeof currentUser.logins_count === 'number' ? currentUser.logins_count : 0 },
             tenant: { id: String(store.tenant.friendly_name ?? 'auth0-mock') },
+            // Pending metadata is visible to later actions although it is only stored once the flow ends.
             user: {
                 ...publicView,
-                app_metadata: isPlainObject(publicView.app_metadata) ? publicView.app_metadata : {},
-                user_metadata: isPlainObject(publicView.user_metadata) ? publicView.user_metadata : {},
+                app_metadata: mergeShallow(publicView.app_metadata, appMetadata),
+                user_metadata: mergeShallow(publicView.user_metadata, userMetadata),
             },
         };
 
@@ -277,7 +291,7 @@ export async function runPostLogin(ctx: AppContext, input: PostLoginInput): Prom
             },
             accessToken: {
                 setCustomClaim(name: string, value: unknown) {
-                    result.accessTokenClaims[name] = value;
+                    if (!isRestrictedClaim(name)) result.accessTokenClaims[name] = value;
                 },
                 addScope(scope: string) {
                     result.scopeAdjustments.add.push(scope);
@@ -288,7 +302,7 @@ export async function runPostLogin(ctx: AppContext, input: PostLoginInput): Prom
             },
             idToken: {
                 setCustomClaim(name: string, value: unknown) {
-                    result.idTokenClaims[name] = value;
+                    if (!isRestrictedClaim(name)) result.idTokenClaims[name] = value;
                 },
             },
             user: {
@@ -357,25 +371,34 @@ export async function runPostLogin(ctx: AppContext, input: PostLoginInput): Prom
                 result.denied = { code: error.code, reason: error.message };
             } else {
                 ctx.log.error(`[action ${loaded.name}] failed:`, error);
-                result.denied = {
-                    code: 'access_denied',
-                    reason: `Action '${loaded.name}' failed: ${errorMessage(error)}`,
-                };
+                result.denied = { code: 'access_denied', reason: errorMessage(error) };
             }
         }
 
-        // Metadata changes are persisted even when a later action denies (Auth0 applies them per action).
-        if (Object.keys(appMetadata).length > 0 || Object.keys(userMetadata).length > 0) {
-            const changes: Entity = {};
-            if (Object.keys(appMetadata).length > 0)
-                changes.app_metadata = mergeShallow(currentUser.app_metadata, appMetadata);
-            if (Object.keys(userMetadata).length > 0)
-                changes.user_metadata = mergeShallow(currentUser.user_metadata, userMetadata);
-            store.users.patch(String(currentUser.user_id), changes, { silent: true });
-            appMetadata = {};
-            userMetadata = {};
-        }
         if (result.denied) break;
+    }
+
+    // Auth0 stores the metadata set by all actions in one user update at the end of the flow, also when an
+    // action denied the login. If that update is rejected nothing is stored and the login fails.
+    const changes: Entity = {};
+    if (Object.keys(appMetadata).length > 0) changes.app_metadata = appMetadata;
+    if (Object.keys(userMetadata).length > 0) changes.user_metadata = userMetadata;
+    if (Object.keys(changes).length > 0) {
+        try {
+            validateUserMetadata(changes, 'update');
+            // Metadata left without any key by the actions is removed from the user, not kept as `{}`.
+            const current = store.users.require(String(input.user.user_id));
+            for (const key of Object.keys(changes)) {
+                if (Object.keys(mergeShallow(current[key], changes[key])).length === 0) changes[key] = null;
+            }
+            store.users.patch(String(input.user.user_id), changes, { silent: true });
+        } catch (error) {
+            result.denied = {
+                code: 'access_denied',
+                reason: `user update failed: ${errorMessage(error)}`,
+                status: 500,
+            };
+        }
     }
     result.user = store.users.require(String(input.user.user_id));
     return result;

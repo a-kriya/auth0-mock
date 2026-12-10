@@ -88,7 +88,9 @@ export function oauthRoutes(ctx: AppContext): Router {
                     request,
                     ...(audience ? { audience } : {}),
                 });
-                if (outcome.denied) throw oauthError(403, outcome.denied.code, outcome.denied.reason);
+                // Recorded from a real tenant: the password grants answer 500 when the post-login flow
+                // fails, whether an action denied, threw, or wrote metadata Auth0 could not store.
+                if (outcome.denied) throw oauthError(500, outcome.denied.code, outcome.denied.reason);
                 const loggedIn = recordLogin(ctx, outcome.user, request.ip);
                 res.json(
                     await issueTokens(ctx, {
@@ -187,7 +189,7 @@ export function oauthRoutes(ctx: AppContext): Router {
                     });
                     if (outcome.denied) {
                         if (outcome.sessionRevoked && session) session.revoked = outcome.sessionRevoked;
-                        throw oauthError(403, outcome.denied.code, outcome.denied.reason);
+                        throw oauthError(outcome.denied.status ?? 403, outcome.denied.code, outcome.denied.reason);
                     }
                 }
                 const tokens = await issueTokens(ctx, {

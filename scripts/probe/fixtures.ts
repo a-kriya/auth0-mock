@@ -25,6 +25,11 @@ export const USER_KEYS = [
     'oauth',
     'blocked',
     'tickets',
+    'pw',
+    'reset',
+    'reset-blocked',
+    'reset-rules',
+    'reset-plain',
 ] as const;
 export type UserKey = (typeof USER_KEYS)[number];
 
@@ -48,9 +53,61 @@ export function connection(p: Probe): Promise<{ id: string; name: string }> {
     });
 }
 
+/**
+ * The password policy the way the `auth0/auth0` Terraform provider sends it: the fields Auth0 had before
+ * `password_options`. A password history is left out because a free tenant refuses it (`passwords` suite).
+ */
+export const LEGACY_PASSWORD_OPTIONS = {
+    passwordPolicy: 'good',
+    password_complexity_options: { min_length: 8 },
+};
+
+/**
+ * A database connection the probe owns, so its password policy can be set without touching the tenant's own
+ * connection. The reset client and the probe's own application are enabled on it. Auth0 deletes connections asynchronously, so the name of one removed by the cleanup just before
+ * may still be taken for a while.
+ */
+function ownConnection(p: Probe, key: string, options?: Json): Promise<{ id: string; name: string }> {
+    return p.memo(`connection:${key}`, async () => {
+        const name = `${PREFIX}-${key}`;
+        const body = { name, strategy: 'auth0', ...(options ? { options } : {}) };
+        const created = await p.waitFor(
+            `connection ${name}`,
+            () => p.mgmt('POST', '/connections', body),
+            (reply) => reply.status !== 409
+        );
+        const connection = await p.must(`create connection ${name}`, Promise.resolve(created), 201);
+        p.alias(connection.id, `connection:${key}`);
+        // Auth0 only creates users in a connection that is enabled for the application calling the Management API.
+        if (p.target.clientId) await enableClient(p, p.target.clientId, String(connection.id));
+        await enableClient(p, (await resetClient(p)).client_id, String(connection.id));
+        return { id: String(connection.id), name };
+    });
+}
+
+/** A connection with the `good` policy and a minimum of 8 characters. */
+export const policyConnection = (p: Probe) => ownConnection(p, 'policy', LEGACY_PASSWORD_OPTIONS);
+
+/** A connection created without options, so with the target's default password policy. */
+export const plainConnection = (p: Probe) => ownConnection(p, 'plain');
+
+/** A connection whose `password_options` use every complexity rule a free tenant allows. */
+export const rulesConnection = (p: Probe) =>
+    ownConnection(p, 'rules', {
+        password_options: {
+            complexity: {
+                min_length: 8,
+                character_type_rule: 'all',
+                character_types: ['lowercase', 'number'],
+                identical_characters: 'block',
+                sequential_characters: 'block',
+            },
+        },
+    });
+
 /** Create a user with a fixed id. Fails when it already exists; use `resetUser` for a clean one. */
 export async function createUser(p: Probe, key: UserKey, extra: Json = {}): Promise<string> {
-    await connection(p);
+    if (extra.connection === undefined) await connection(p);
     const user = await p.must(
         `create user ${key}`,
         p.mgmt('POST', '/users', {
@@ -131,6 +188,27 @@ export function passwordClient(p: Probe): Promise<ClientFixture> {
     });
 }
 
+export const RESET_LOGIN_URI = `https://${PREFIX}.example.com/login`;
+
+/** A single-page application with a login URI, for the link password-change ticket pages offer back to it. */
+export const resetClient = (p: Probe): Promise<ClientFixture> =>
+    client(p, 'reset-client', { app_type: 'spa', initiate_login_uri: RESET_LOGIN_URI });
+
+export const LOGIN_CALLBACK = `https://${PREFIX}.example.com/callback`;
+
+/** A web application that logs users in through the login page, enabled on the tenant's own connection. */
+export function loginClient(p: Probe): Promise<ClientFixture> {
+    return p.memo('client:login:enabled', async () => {
+        const created = await client(p, 'login-client', {
+            app_type: 'regular_web',
+            callbacks: [LOGIN_CALLBACK],
+            grant_types: ['authorization_code'],
+        });
+        await enableClient(p, created.client_id);
+        return created;
+    });
+}
+
 /** A machine-to-machine client. Each key is a separate client so suites do not share grants. */
 export const m2mClient = (p: Probe, key: string): Promise<ClientFixture> =>
     client(p, `m2m-${key}`, {
@@ -139,8 +217,9 @@ export const m2mClient = (p: Probe, key: string): Promise<ClientFixture> =>
         token_endpoint_auth_method: 'client_secret_post',
     });
 
-export async function enableClient(p: Probe, clientId: string): Promise<void> {
-    const { id } = await connection(p);
+/** Enable a client on a connection: the tenant's own one unless `connectionId` names another. */
+export async function enableClient(p: Probe, clientId: string, connectionId?: string): Promise<void> {
+    const id = connectionId ?? (await connection(p)).id;
     const enabled = await p.mgmt('PATCH', `/connections/${id}/clients`, [{ client_id: clientId, status: true }]);
     if (enabled.status < 300) return;
     // Tenants without the enabled-clients endpoint take the list on the connection itself.

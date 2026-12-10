@@ -25,6 +25,8 @@ export interface Target {
     managementAudience: string;
     /** Management API token with every scope. */
     token: string;
+    /** The machine-to-machine application the token was issued to, when there is one. */
+    clientId?: string;
     /** Pause before each request (the free tier allows about two Management API requests per second). */
     delayMs: number;
     close(): Promise<void>;
@@ -120,6 +122,7 @@ async function openConfiguredTarget(): Promise<Target> {
             throw new Error(`Could not get a Management API token (${reply.status}): ${JSON.stringify(reply.body)}`);
         }
         target.token = token;
+        target.clientId = env.AUTH0_CLIENT_ID;
     }
     return target;
 }

@@ -9,7 +9,8 @@ match what Auth0 actually returns.
 ## Setup
 
 1. Create a free Auth0 tenant that is used for nothing else. The probe creates and deletes users, clients,
-   roles, APIs, a connection and Actions, and it binds Actions to the post-login trigger while it runs.
+   roles, APIs, database connections and Actions, and it binds Actions to the post-login trigger while it
+   runs.
 2. In that tenant, create a Machine-to-Machine application and authorize it for the Auth0 Management API with
    all scopes.
 3. Put its details in `.env.probe` at the repository root (ignored by git):
@@ -59,9 +60,13 @@ in the shell. Shell variables win over `.env.probe`.
 | `actions-runtime`    | What post-login Actions do to a login: metadata, claims, `event`, deny, errors   |
 | `oauth`              | `client_credentials`, `password-realm`, `refresh_token`, revocation, `/userinfo` |
 | `tenant`             | Discovery documents, the shape of tenant-wide settings (read only), tickets      |
+| `passwords`          | The stored password options, and the strength each policy asks for               |
+| `password-reset`     | Password-change ticket pages: the form, its errors, the result, dead links       |
+| `login`              | Logins that are refused: the login page, and the reason a blocked user is given  |
 
-Not covered: the browser flows (`/authorize`, the login page, logout), changes to tenant-wide settings,
-brute-force lockout, and email delivery.
+Not covered: successful logins through the login page, signup, logout, changes to tenant-wide settings,
+brute-force lockout, email delivery, and the password history (a free tenant refuses the option; `passwords`
+records the refusal).
 
 ## How answers are made comparable
 
@@ -74,6 +79,13 @@ between runs and targets (`scripts/probe/record.ts`):
   any other value that looks generated is replaced by pattern, keeping its type prefix (`rol_<generated>`).
 - A case can record a _view_ of a successful body instead of the whole body: selected fields, only the
   property names and types (for tenant-specific documents), or the claims inside the tokens.
+- A page (`p.checkPage`) is recorded as what it shows, whatever its status: the title, the text in reading
+  order, the form's fields and buttons, the links that have text, and the messages in `error-…` elements
+  (`scripts/probe/page.ts`). Hidden fields are recorded with their values, as they carry what the page tells
+  its script. The tenant's name becomes `<tenant>`, and the `state` a page hands to its form `<volatile>`,
+  also in the recorded request.
+- A case that cannot be carried out, such as posting a form the page does not have, is recorded as such
+  with status 0, and the suite goes on.
 
 Error bodies are always recorded whole.
 
@@ -85,6 +97,7 @@ A suite is one file in `scripts/probe/suites/` exporting a `Suite`, listed in `s
 await p.check('patch a taken email', 'PATCH', path, { email: taken }); // Management API
 await p.checkAuth('userinfo without a token', 'GET', '/userinfo'); // everything else
 await p.check('patch blocked', 'PATCH', path, { blocked: true }, { view: view.fields('blocked') });
+await p.checkPage('open a ticket', new Browser(p.target), 'GET', ticketUrl); // HTML pages
 ```
 
 - **One case, one fact.** Name the case after the behavior, not the request. Names are the keys the diff
@@ -94,7 +107,8 @@ await p.check('patch blocked', 'PATCH', path, { blocked: true }, { view: view.fi
 - **Never assume the outcome.** A case records whatever comes back. If a request that should fail would
   leave something behind when it succeeds, delete it afterwards.
 - **Use the fixtures** in `fixtures.ts` for shared resources (`user`, `api`, `passwordClient`, `role`,
-  `action`). They are created on first use, so every suite also runs on its own with `--only`.
+  `action`, `policyConnection`). They are created on first use, so every suite also runs on its own with
+  `--only`.
 - **Carry the prefix.** Everything the probe creates has `auth0-mock-probe` in its name, identifier or
   email. Cleanup runs before and after every run and removes whatever matches, including what an
   interrupted run left behind. Users with a fixed id are listed in `USER_KEYS`.
@@ -103,4 +117,5 @@ await p.check('patch blocked', 'PATCH', path, { blocked: true }, { view: view.fi
 
 After changing a suite, run it against the mock twice and diff the two files
 (`npm run probe -- --mock --out /tmp/a.json`, then `npm run probe:diff -- /tmp/a.json probe-results/mock.json`):
-any difference is a value that still needs normalizing.
+any difference is a value that still needs normalizing. The diff compares the answers, not the recorded
+requests, so also look at the requests of a new case for values that change between runs.

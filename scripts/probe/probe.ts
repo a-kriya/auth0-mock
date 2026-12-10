@@ -1,4 +1,5 @@
 /** The object every suite works with: sends requests, records answers, and remembers shared fixtures. */
+import { describePage, type Browser, type Page } from './page.ts';
 import { Normalizer, type Json, type Result, type View } from './record.ts';
 import { send, sleep, type Reply, type SendOptions, type Target } from './target.ts';
 
@@ -81,6 +82,36 @@ export class Probe {
         const reply = await this.auth(method, path, body, sendOptions(options));
         await this.record(name, { method, path, body: options.label ?? options.raw ?? body }, reply, options);
         return reply;
+    }
+
+    /**
+     * Recorded page request: follows redirects with the browser's cookies and records what the page shows
+     * (see `describePage`), whatever its status. `form` is posted as a form body.
+     */
+    async checkPage(
+        name: string,
+        browser: Browser,
+        method: 'GET' | 'POST',
+        url: string,
+        form?: Record<string, string>,
+        options: Pick<CheckOptions, 'extra'> = {}
+    ): Promise<Page> {
+        const page = await browser.open(method, url, form);
+        const path = url.startsWith(this.target.base) ? url.slice(this.target.base.length) : url;
+        const body = describePage(page, await this.tenantName());
+        // The `state` a page hands to its form differs on every visit.
+        const sent = form && 'state' in form ? { ...form, state: '<volatile>' } : form;
+        await this.record(name, { method, path, body: sent }, { status: page.status, body }, options);
+        return page;
+    }
+
+    /** The name pages show for the tenant: its friendly name, or the first label of its host when it has none. */
+    tenantName(): Promise<string> {
+        return this.memo('tenant-name', async () => {
+            const settings = await this.mgmt('GET', '/tenants/settings?fields=friendly_name&include_fields=true');
+            const name = (settings.body as { friendly_name?: unknown } | undefined)?.friendly_name;
+            return typeof name === 'string' && name ? name : new URL(this.target.base).hostname.split('.')[0]!;
+        });
     }
 
     /** Record an answer obtained some other way, such as one case made of several requests. */

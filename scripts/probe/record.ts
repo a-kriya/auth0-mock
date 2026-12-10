@@ -157,8 +157,9 @@ export class Normalizer {
         for (const [pattern, to] of GENERATED) if (pattern.test(out)) return out.replace(pattern, to);
         return out
             .replaceAll(this.base, '<base>')
+            .replaceAll(encodeURIComponent(this.base), '<base>')
             .replaceAll(this.host, '<host>')
-            .replace(/ticket=[\w-]+/g, 'ticket=<volatile>');
+            .replace(/\b(ticket|state)=[\w.~-]+/g, '$1=<volatile>');
     }
 }
 

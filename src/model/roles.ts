@@ -1,4 +1,4 @@
-import { badRequest, conflict, roleNotFound } from '../errors.ts';
+import { badRequest, conflict, mgmtError, notFound, roleNotFound } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Permission, Store } from '../store/store.ts';
@@ -9,7 +9,7 @@ import { optionalString, requireString } from './validate.ts';
 export function buildRole(store: Store, input: Entity): Entity {
     const name = requireString(input, 'name');
     if (store.roles.find((r) => r.name === name)) {
-        throw conflict('A role with the same name already exists', 'role_conflict');
+        throw mgmtError(409, 'The role already exists.');
     }
     const id = optionalString(input, 'id') ?? store.pins.roles[name] ?? generateId.roleId();
     if (store.roles.has(id)) throw conflict(`A role with id '${id}' already exists`, 'role_conflict');
@@ -39,10 +39,16 @@ export function parsePermissions(body: Entity): Permission[] {
 export function assertPermissionsExist(store: Store, permissions: Permission[]): void {
     for (const p of permissions) {
         const rs = store.resourceServerByIdentifier(p.resource_server_identifier);
-        if (!rs) throw badRequest(`Resource server '${p.resource_server_identifier}' does not exist`);
+        if (!rs) {
+            throw notFound(
+                `The resource server does not exist: '${p.resource_server_identifier}'`,
+                'inexistent_resource_server'
+            );
+        }
         if (!scopesOf(rs).some((s) => s.value === p.permission_name)) {
-            throw badRequest(
-                `Permission '${p.permission_name}' does not exist on resource server '${p.resource_server_identifier}'`
+            throw notFound(
+                `This permission does not exist: '${p.resource_server_identifier} - ${p.permission_name}'`,
+                'inexistent_resource_server_permission'
             );
         }
     }

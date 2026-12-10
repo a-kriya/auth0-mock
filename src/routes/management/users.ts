@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, mgmtError, userNotFound } from '../../errors.ts';
+import { badRequest, mgmtError, roleNotFound, userNotFound } from '../../errors.ts';
 import { QuerySyntaxError, compileQuery } from '../../lucene.ts';
 import { describePermissions, parsePermissions, assertPermissionsExist } from '../../model/roles.ts';
 import { buildUser, deleteUser, findUserByEmail, publicUser, userPatchChanges } from '../../model/users.ts';
@@ -64,7 +64,9 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.get('/users-by-email', requireScope('read:users'), (req, res) => {
         const query = req.query as Record<string, unknown>;
-        if (typeof query.email !== 'string' || !query.email) throw badRequest("Query parameter 'email' is required");
+        if (typeof query.email !== 'string' || !query.email) {
+            throw mgmtError(400, "Query validation error: 'Missing required property: email'.", 'invalid_query_string');
+        }
         const wanted = query.email.toLowerCase();
         const items = store.users
             .filter((u) => typeof u.email === 'string' && u.email.toLowerCase() === wanted)
@@ -104,7 +106,7 @@ export function userRoutes(ctx: AppContext): Router {
         if (!roles || roles.length === 0)
             throw badRequest("Payload validation error: 'roles' must be a non-empty array");
         for (const roleId of roles) {
-            if (!store.roles.has(roleId)) throw badRequest(`Role '${roleId}' does not exist`, 'inexistent_role');
+            if (!store.roles.has(roleId)) throw roleNotFound();
         }
         return roles;
     };

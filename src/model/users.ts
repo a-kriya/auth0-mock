@@ -132,12 +132,12 @@ export function buildUser(store: Store, input: Entity): Entity {
 
     const email = optionalString(input, 'email')?.toLowerCase();
     const username = optionalString(input, 'username');
-    if (isDatabase && !email) throw badRequest("Payload validation error: 'Missing required property: email'.");
+    if (isDatabase && !email) throw badRequest('Missing username or email is required.', 'auth0_idp_error');
     if (email && findUserByEmail(store, email, connectionName))
         throw conflict('The user already exists.', 'auth0_idp_error');
 
     const password = optionalString(input, 'password');
-    if (isDatabase && !password) throw badRequest("Payload validation error: 'Missing required property: password'.");
+    if (isDatabase && !password) throw badRequest('"password" is required');
 
     const provider = isDatabase ? 'auth0' : strategy;
     const providedId = optionalString(input, 'user_id');
@@ -145,7 +145,7 @@ export function buildUser(store: Store, input: Entity): Entity {
         ? providedId.slice(providedId.indexOf('|') + 1)
         : (providedId ?? generateId.userId());
     const userId = `${provider}|${localId}`;
-    if (store.users.has(userId)) throw conflict('The user already exists.', 'auth0_idp_error');
+    if (store.users.has(userId)) throw badRequest('The provided id is already in use.', 'auth0_idp_error');
 
     const now = new Date().toISOString();
     const user: Entity = {

@@ -47,7 +47,7 @@ export function roleRoutes(ctx: AppContext): Router {
     });
 
     router.delete('/roles/:id', requireScope('delete:roles'), (req, res) => {
-        store.roles.delete(param(req, 'id'));
+        if (!store.roles.delete(param(req, 'id'))) throw roleNotFound();
         store.rolePermissions.delete(param(req, 'id'));
         for (const [userId, roles] of store.userRoles) {
             store.userRoles.set(
@@ -55,7 +55,7 @@ export function roleRoutes(ctx: AppContext): Router {
                 roles.filter((r) => r !== param(req, 'id'))
             );
         }
-        res.status(204).end();
+        res.status(200).json({});
     });
 
     router.get('/roles/:id/permissions', requireScope('read:roles'), (req, res) => {

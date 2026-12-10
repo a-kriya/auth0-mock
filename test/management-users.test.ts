@@ -110,8 +110,11 @@ describe('Users', () => {
             email: 'dave2@example.com',
             password: PASSWORD,
         });
-        expect(duplicateId.status).toBe(409);
-        expect(duplicateId.body).toMatchObject({ message: 'The user already exists.', errorCode: 'auth0_idp_error' });
+        expect(duplicateId.status).toBe(400);
+        expect(duplicateId.body).toMatchObject({
+            message: 'The provided id is already in use.',
+            errorCode: 'auth0_idp_error',
+        });
     });
 
     it('validates required fields and the connection', async () => {
@@ -125,10 +128,13 @@ describe('Users', () => {
         });
         const noEmail = await h.mgmt('POST', '/users', { connection: CONNECTION, password: PASSWORD });
         expect(noEmail.status).toBe(400);
-        expect(noEmail.body.message).toBe("Payload validation error: 'Missing required property: email'.");
+        expect(noEmail.body).toMatchObject({
+            message: 'Missing username or email is required.',
+            errorCode: 'auth0_idp_error',
+        });
         const noPassword = await h.mgmt('POST', '/users', { connection: CONNECTION, email: 'x@example.com' });
         expect(noPassword.status).toBe(400);
-        expect(noPassword.body.message).toBe("Payload validation error: 'Missing required property: password'.");
+        expect(noPassword.body.message).toBe('"password" is required');
         const unknown = await h.mgmt('POST', '/users', {
             connection: 'Nope',
             email: 'x@example.com',
@@ -489,7 +495,10 @@ describe('Users', () => {
 
         const missing = await h.mgmt('GET', '/users-by-email');
         expect(missing.status).toBe(400);
-        expect(missing.body.message).toBe("Query parameter 'email' is required");
+        expect(missing.body).toMatchObject({
+            message: "Query validation error: 'Missing required property: email'.",
+            errorCode: 'invalid_query_string',
+        });
     });
 
     it('GET /users paginates, sorts and filters by connection', async () => {
@@ -599,13 +608,8 @@ describe('Users', () => {
         expect((await h.mgmt('GET', `/users/${id}/roles`)).body).toHaveLength(2);
 
         const unknown = await h.mgmt('POST', `/users/${id}/roles`, { roles: ['rol_nope'] });
-        expect(unknown.status).toBe(400);
-        expect(unknown.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: "Role 'rol_nope' does not exist",
-            errorCode: 'inexistent_role',
-        });
+        expect(unknown.status).toBe(404);
+        expect(unknown.body).toEqual({ statusCode: 404, error: 'Not Found', message: 'The role does not exist.' });
         const empty = await h.mgmt('POST', `/users/${id}/roles`, { roles: [] });
         expect(empty.status).toBe(400);
         expect(empty.body.message).toBe("Payload validation error: 'roles' must be a non-empty array");
@@ -618,7 +622,7 @@ describe('Users', () => {
         expect((await h.mgmt('GET', `/users/${id}/roles`)).body.map((r: { id: string }) => r.id)).toEqual([
             tenant.roles.reader,
         ]);
-        expect((await h.mgmt('DELETE', `/users/${id}/roles`, { roles: ['rol_nope'] })).status).toBe(400);
+        expect((await h.mgmt('DELETE', `/users/${id}/roles`, { roles: ['rol_nope'] })).status).toBe(404);
         expect((await h.mgmt('DELETE', `/users/${id}/roles`, { roles: [tenant.roles.admin] })).status).toBe(204);
 
         expect((await h.mgmt('GET', '/users/auth0%7Cnope/roles')).status).toBe(404);
@@ -667,15 +671,13 @@ describe('Users', () => {
         const unknownScope = await h.mgmt('POST', `/users/${id}/permissions`, {
             permissions: [permission('fly:things')],
         });
-        expect(unknownScope.status).toBe(400);
-        expect(unknownScope.body.message).toBe(
-            `Permission 'fly:things' does not exist on resource server '${API_AUDIENCE}'`
-        );
+        expect(unknownScope.status).toBe(404);
+        expect(unknownScope.body.message).toBe(`This permission does not exist: '${API_AUDIENCE} - fly:things'`);
         const unknownServer = await h.mgmt('POST', `/users/${id}/permissions`, {
             permissions: [{ permission_name: 'read:things', resource_server_identifier: 'https://nope.example.com' }],
         });
-        expect(unknownServer.status).toBe(400);
-        expect(unknownServer.body.message).toBe("Resource server 'https://nope.example.com' does not exist");
+        expect(unknownServer.status).toBe(404);
+        expect(unknownServer.body.message).toBe("The resource server does not exist: 'https://nope.example.com'");
         expect((await h.mgmt('POST', `/users/${id}/permissions`, { permissions: [] })).status).toBe(400);
 
         const remove = await h.mgmt('DELETE', `/users/${id}/permissions`, {

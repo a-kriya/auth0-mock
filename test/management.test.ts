@@ -529,12 +529,7 @@ describe('Roles', () => {
     it('rejects a duplicate name with 409', async () => {
         const res = await h.mgmt('POST', '/roles', { name: 'Admin' });
         expect(res.status).toBe(409);
-        expect(res.body).toEqual({
-            statusCode: 409,
-            error: 'Conflict',
-            message: 'A role with the same name already exists',
-            errorCode: 'role_conflict',
-        });
+        expect(res.body).toEqual({ statusCode: 409, error: 'Conflict', message: 'The role already exists.' });
     });
 
     it('GET / PATCH / DELETE a role', async () => {
@@ -563,7 +558,8 @@ describe('Roles', () => {
         expect((await h.mgmt('PATCH', `/roles/${created.id}`, { name: 'Temporary' })).status).toBe(200);
 
         const del = await h.mgmt('DELETE', `/roles/${created.id}`);
-        expect(del.status).toBe(204);
+        expect(del.status).toBe(200);
+        expect(del.body).toEqual({});
         const gone = await h.mgmt('GET', `/roles/${created.id}`);
         expect(gone.status).toBe(404);
         expect(gone.body).toEqual({
@@ -572,7 +568,7 @@ describe('Roles', () => {
             message: 'The role does not exist.',
         });
         expect((await h.mgmt('PATCH', `/roles/${created.id}`, { name: 'x' })).status).toBe(404);
-        expect((await h.mgmt('DELETE', `/roles/${created.id}`)).status).toBe(204);
+        expect((await h.mgmt('DELETE', `/roles/${created.id}`)).status).toBe(404);
     });
 
     it('lists roles with name_filter and pagination', async () => {
@@ -601,21 +597,22 @@ describe('Roles', () => {
         const unknownServer = await h.mgmt('POST', `/roles/${auditorId}/permissions`, {
             permissions: [{ permission_name: 'read:things', resource_server_identifier: 'https://nope.example.com' }],
         });
-        expect(unknownServer.status).toBe(400);
+        expect(unknownServer.status).toBe(404);
         expect(unknownServer.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: "Resource server 'https://nope.example.com' does not exist",
-            errorCode: 'invalid_body',
+            statusCode: 404,
+            error: 'Not Found',
+            message: "The resource server does not exist: 'https://nope.example.com'",
+            errorCode: 'inexistent_resource_server',
         });
 
         const unknownScope = await h.mgmt('POST', `/roles/${auditorId}/permissions`, {
             permissions: [permission('fly:things')],
         });
-        expect(unknownScope.status).toBe(400);
-        expect(unknownScope.body.message).toBe(
-            `Permission 'fly:things' does not exist on resource server '${API_AUDIENCE}'`
-        );
+        expect(unknownScope.status).toBe(404);
+        expect(unknownScope.body).toMatchObject({
+            message: `This permission does not exist: '${API_AUDIENCE} - fly:things'`,
+            errorCode: 'inexistent_resource_server_permission',
+        });
 
         const empty = await h.mgmt('POST', `/roles/${auditorId}/permissions`, { permissions: [] });
         expect(empty.status).toBe(400);
@@ -743,7 +740,7 @@ describe('Roles', () => {
             'admin:things',
         ]);
 
-        expect((await h.mgmt('DELETE', `/roles/${role.id}`)).status).toBe(204);
+        expect((await h.mgmt('DELETE', `/roles/${role.id}`)).status).toBe(200);
 
         const rolesAfter = await h.mgmt('GET', `/users/${bob}/roles`);
         expect(rolesAfter.body.map((r: { id: string }) => r.id)).toEqual([tenant.roles.reader, supportId]);

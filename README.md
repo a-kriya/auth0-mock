@@ -128,8 +128,9 @@ usual "changed outside Terraform" note for option defaults).
 `GET /__mock/snapshot` exports the provisioned tenant as one JSON document; `POST /__mock/snapshot` (or
 `--seed file.json`, or `mock.importSeed(doc)`) loads it. The same format doubles as a **declarative seed**:
 every section is an array of Management API objects and entries may be partial. Identifiers you provide are
-kept; missing ones are generated (or pinned, see below); users may carry a plain `password` and a `roles`
-list (by id or name); actions may set `"deploy": true`; trigger bindings may reference actions by name.
+kept; missing ones are generated (or pinned, see below); users may carry a plain `password` (which must
+satisfy the connection's password policy) and a `roles` list (by id or name); actions may set
+`"deploy": true`; trigger bindings may reference actions by name.
 As on Auth0, a database connection only authenticates clients listed in its `enabled_clients`, so give
 clients fixed `client_id`s and list them there. See [examples/seed.json](examples/seed.json).
 
@@ -185,9 +186,18 @@ resource name so Terraform-created resources receive the values you expect:
   `form_post`, `web_message` (silent authentication for `auth0-spa-js`), `prompt=none|login`, `login_hint`,
   session cookie based SSO
 - `GET|POST /u/login`: identifier-first login page with New Universal Login selectors
-  (`input[name=username]`, `input[name=password]`, `button[name=action][value=default]`, `#error-element-password`)
+  (`input[name=username]`, `input[name=password]`, `button[name=action][value=default]`,
+  `#error-element-password`). Wrong credentials are reported with `data-error-code="wrong-email-credentials"`;
+  a blocked user who gives the right password is sent back to the application with `error=unauthorized` and
+  `error_description=user is blocked`
 - `GET /v2/logout`, `GET /oidc/logout` (with `returnTo` validation), `GET /userinfo`
-- `GET|POST /lo/reset?ticket=` (password change), `GET /u/email-verification?ticket=`
+- Password-change tickets: `GET /u/reset-verify?ticket=` redirects to the New Universal Login form at
+  `GET|POST /u/reset-password/change?state=` (`input[name=password-reset]`, `input[name=re-enter-password]`,
+  `button[name=action][value=default]`, `#error-element-re-enter-password`), which ends on "Password Changed!".
+  When the ticket names a client that has an `initiate_login_uri`, the page links "Back to <application>" to
+  that address with `?iss=<issuer>`; `result_url` is not used. A link that was used answers "Invalid Link";
+  one that expired, never existed or was replaced by a newer ticket answers "Link Expired"
+- `GET /u/email-verification?ticket=`
 
 **Tenant behaviour**
 
@@ -197,8 +207,22 @@ resource name so Terraform-created resources receive the values you expect:
 - Clients must hold the grant type, be enabled on the connection, use a registered callback, and (when
   confidential) present their secret
 - Brute-force protection from `attack-protection/brute-force-protection` (`max_attempts`, per identifier and IP,
-  `blocked_for` on the user, `429 too_many_attempts` with Auth0's message), `blocked` users
-  (`403 invalid_grant: user is blocked`), `403 invalid_grant: Wrong email or password.`
+  `blocked_for` on the user, `429 too_many_attempts` with Auth0's message), `403 invalid_grant: Wrong email
+  or password.`, and `blocked` users (`403 invalid_grant: user is blocked`, only with the right password)
+- Password policy of a database connection, on user creation, password changes and the ticket form, as
+  recorded from a real tenant:
+  - the `passwordPolicy` levels (`none`, `low`, `fair`, `good`, `excellent`) with
+    `password_complexity_options.min_length`, or `password_options.complexity`: minimum length, character
+    types, identical and sequential characters, and a limit of 72 characters that either refuses a longer
+    password or cuts it
+  - a password that falls short answers `400 PasswordStrengthError: Password is too weak`, one over the limit
+    `… Password is too long`
+  - a connection created without password settings gets the default `password_options` (15 characters of
+    any type); one whose options are later replaced without any has no policy at all
+  - an unknown level, or `password_options` together with the older settings, answers 400
+- Password history (`password_history`, or `password_options.history`): the most recent passwords, the
+  current one included, answer `400 PasswordHistoryError: Password has previously been used`. This follows
+  Auth0's documentation: a free tenant refuses the option, so it could not be recorded
 - Auth0's error envelopes: `{ error, error_description }` for authentication,
   `{ statusCode, error, message, errorCode }` for the Management API
 
@@ -235,8 +259,9 @@ Lists return a bare array by default and `{ start, limit, length, total, <items>
 ### Not emulated
 
 MFA, passwordless, social and enterprise connections, organizations, log streams, custom domains, email
-delivery (templates are stored, nothing is sent), Actions triggers other than `post-login`, hooks and rules,
-device authorization, token exchange.
+delivery (templates are stored, nothing is sent), the password dictionary and personal-data checks, signup
+and the "forgot password" page, Actions triggers other than `post-login`, hooks and rules, device
+authorization, token exchange.
 
 ## Development
 

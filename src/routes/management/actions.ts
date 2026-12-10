@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { notFound } from '../../errors.ts';
+import { actionNotFound, notFound } from '../../errors.ts';
 import {
     TRIGGERS,
     buildAction,
@@ -57,7 +57,7 @@ export function actionRoutes(ctx: AppContext): Router {
     });
 
     router.get('/actions/actions/:id', requireScope('read:actions'), (req, res) => {
-        res.json(publicAction(store.actions.require(param(req, 'id'), 'The action does not exist')));
+        res.json(publicAction(store.actions.require(param(req, 'id'))));
     });
 
     router.patch('/actions/actions/:id', requireScope('update:actions'), (req, res) => {
@@ -75,7 +75,7 @@ export function actionRoutes(ctx: AppContext): Router {
 
     router.get('/actions/actions/:id/versions', requireScope('read:actions'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.actions.has(id)) throw notFound('The action does not exist');
+        if (!store.actions.has(id)) throw actionNotFound();
         const versions = [...(store.actionVersions.get(id) ?? [])].reverse().map(publicVersion);
         res.json(actionsPage(versions, req.query as Record<string, unknown>, 'versions'));
     });

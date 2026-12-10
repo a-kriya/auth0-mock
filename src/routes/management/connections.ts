@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, notFound } from '../../errors.ts';
+import { badRequest, connectionNotFound } from '../../errors.ts';
 import { assertClientsExist, buildConnection, enabledClientsOf } from '../../model/connections.ts';
 import { applyFields, ensureBody, optionalStringArray } from '../../model/validate.ts';
 import { isPlainObject } from '../../util/merge.ts';
@@ -42,13 +42,13 @@ export function connectionRoutes(ctx: AppContext): Router {
     });
 
     router.get('/connections/:id', requireScope('read:connections'), (req, res) => {
-        const connection = store.connections.require(param(req, 'id'), 'The connection does not exist');
+        const connection = store.connections.require(param(req, 'id'));
         res.json(applyFields(connection, req.query as Record<string, unknown>, ['id']));
     });
 
     router.patch('/connections/:id', requireScope('update:connections'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.connections.has(id)) throw notFound('The connection does not exist');
+        if (!store.connections.has(id)) throw connectionNotFound();
         const body = ensureBody(req.body);
         if ('name' in body || 'strategy' in body) {
             throw badRequest("Payload validation error: 'name' and 'strategy' cannot be changed");
@@ -69,7 +69,7 @@ export function connectionRoutes(ctx: AppContext): Router {
     });
 
     router.get('/connections/:id/clients', requireScope('read:connections'), (req, res) => {
-        const connection = store.connections.require(param(req, 'id'), 'The connection does not exist');
+        const connection = store.connections.require(param(req, 'id'));
         const query = req.query as Record<string, unknown>;
         const all = enabledClientsOf(connection).map((client_id) => ({ client_id }));
         const from = Number(query.from ?? 0) || 0;
@@ -81,7 +81,7 @@ export function connectionRoutes(ctx: AppContext): Router {
 
     router.patch('/connections/:id/clients', requireScope('update:connections'), (req, res) => {
         const id = param(req, 'id');
-        const connection = store.connections.require(id, 'The connection does not exist');
+        const connection = store.connections.require(id);
         const body: unknown = req.body;
         if (!Array.isArray(body)) throw badRequest('Payload validation error: expected an array of clients');
         const enabled = new Set(enabledClientsOf(connection));
@@ -98,12 +98,12 @@ export function connectionRoutes(ctx: AppContext): Router {
     });
 
     router.get('/connections/:id/status', requireScope('read:connections'), (req, res) => {
-        store.connections.require(param(req, 'id'), 'The connection does not exist');
+        store.connections.require(param(req, 'id'));
         res.status(200).json({});
     });
 
     router.delete('/connections/:id/users', requireScope('delete:users'), (req, res) => {
-        const connection = store.connections.require(param(req, 'id'), 'The connection does not exist');
+        const connection = store.connections.require(param(req, 'id'));
         const email = typeof req.query.email === 'string' ? req.query.email.toLowerCase() : undefined;
         if (!email) throw badRequest("Query parameter 'email' is required");
         const user = store.users.find(

@@ -164,7 +164,7 @@ export function buildAction(store: Store, input: Entity): Entity {
 }
 
 export function updateAction(store: Store, id: string, input: Entity): Entity {
-    const current = store.actions.require(id, 'The action does not exist');
+    const current = store.actions.require(id);
     const changes: Entity = {};
     const name = optionalString(input, 'name');
     if (name !== undefined && name !== current.name) {
@@ -189,7 +189,7 @@ export function updateAction(store: Store, id: string, input: Entity): Entity {
 
 /** Snapshot the current code into a new deployed version. */
 export function deployAction(store: Store, id: string): Entity {
-    const action = store.actions.require(id, 'The action does not exist');
+    const action = store.actions.require(id);
     const versions = store.actionVersions.get(id) ?? [];
     const now = new Date().toISOString();
     for (const v of versions) v.deployed = false;

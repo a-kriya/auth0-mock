@@ -47,6 +47,16 @@ export const notFound = (message = 'The resource does not exist', errorCode = 'i
     mgmtError(404, message, errorCode);
 export const conflict = (message: string, errorCode = 'conflict'): HttpError => mgmtError(409, message, errorCode);
 
+/** Not-found errors with Auth0's wording. Roles and actions carry no `errorCode`. */
+export const userNotFound = (): HttpError => mgmtError(404, 'The user does not exist.', 'inexistent_user');
+export const clientNotFound = (): HttpError => mgmtError(404, 'The client does not exist', 'inexistent_client');
+export const resourceServerNotFound = (): HttpError =>
+    mgmtError(404, 'The resource server does not exist', 'inexistent_resource_server');
+export const connectionNotFound = (): HttpError =>
+    mgmtError(404, 'The connection does not exist', 'inexistent_connection');
+export const roleNotFound = (): HttpError => mgmtError(404, 'The role does not exist.');
+export const actionNotFound = (): HttpError => mgmtError(404, 'That action does not exist.');
+
 /** Authentication API (OAuth 2.0) error envelope. */
 export function oauthError(status: number, error: string, description: string): HttpError {
     return new HttpError(status, { error, error_description: description });

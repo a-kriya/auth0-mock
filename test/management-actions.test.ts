@@ -170,8 +170,7 @@ describe('Actions', () => {
         expect(missing.body).toEqual({
             statusCode: 404,
             error: 'Not Found',
-            message: 'The action does not exist',
-            errorCode: 'inexistent_resource',
+            message: 'That action does not exist.',
         });
     });
 

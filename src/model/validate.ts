@@ -3,12 +3,17 @@ import type { Entity } from '../store/collection.ts';
 import { isPlainObject } from '../util/merge.ts';
 
 export function ensureBody(body: unknown): Entity {
-    if (!isPlainObject(body)) throw badRequest('Payload validation error: expected a JSON object body');
+    if (!isPlainObject(body)) {
+        throw badRequest(`Payload validation error: 'Expected type object but found type ${jsonTypeName(body)}'.`);
+    }
     return body;
 }
 
 export function requireString(body: Entity, field: string): string {
     const value = body[field];
+    if (value === undefined || value === null) {
+        throw badRequest(`Payload validation error: 'Missing required property: ${field}'.`);
+    }
     if (typeof value !== 'string' || value.length === 0) {
         throw badRequest(`Payload validation error: '${field}' is required and must be a non-empty string`);
     }

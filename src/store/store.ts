@@ -1,4 +1,12 @@
 import { Collection, type Entity } from './collection.ts';
+import {
+    actionNotFound,
+    clientNotFound,
+    connectionNotFound,
+    resourceServerNotFound,
+    roleNotFound,
+    userNotFound,
+} from '../errors.ts';
 import { emptyPins, type IdPins } from './ids.ts';
 import { clone } from '../util/merge.ts';
 
@@ -261,21 +269,26 @@ export class Store {
     emailProvider: Entity | null = null;
     attackProtection = defaultAttackProtection();
 
-    readonly connections = new Collection('connections', { idField: 'id' });
-    readonly clients = new Collection('clients', { idField: 'client_id', mergeKeys: ['client_metadata'] });
+    readonly connections = new Collection('connections', { idField: 'id', missing: connectionNotFound });
+    readonly clients = new Collection('clients', {
+        idField: 'client_id',
+        mergeKeys: ['client_metadata'],
+        missing: clientNotFound,
+    });
     readonly clientGrants = new Collection('client_grants', { idField: 'id' });
-    readonly resourceServers = new Collection('resource_servers', { idField: 'id' });
-    readonly roles = new Collection('roles', { idField: 'id' });
+    readonly resourceServers = new Collection('resource_servers', { idField: 'id', missing: resourceServerNotFound });
+    readonly roles = new Collection('roles', { idField: 'id', missing: roleNotFound });
     readonly rolePermissions = new Map<string, Permission[]>();
     readonly users = new Collection('users', {
         idField: 'user_id',
         timestamps: true,
         mergeKeys: ['user_metadata', 'app_metadata'],
         nullRemovesMergeKeys: true,
+        missing: userNotFound,
     });
     readonly userRoles = new Map<string, string[]>();
     readonly userPermissions = new Map<string, Permission[]>();
-    readonly actions = new Collection('actions', { idField: 'id', timestamps: true });
+    readonly actions = new Collection('actions', { idField: 'id', timestamps: true, missing: actionNotFound });
     readonly actionVersions = new Map<string, Entity[]>();
     readonly triggerBindings = new Map<string, TriggerBinding[]>();
     readonly emailTemplates = new Map<string, Entity>();

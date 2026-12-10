@@ -1,4 +1,4 @@
-import { badRequest, conflict, notFound } from '../errors.ts';
+import { badRequest, conflict, roleNotFound } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Permission, Store } from '../store/store.ts';
@@ -49,7 +49,7 @@ export function assertPermissionsExist(store: Store, permissions: Permission[]):
 }
 
 export function addRolePermissions(store: Store, roleId: string, permissions: Permission[]): void {
-    if (!store.roles.has(roleId)) throw notFound('The role does not exist');
+    if (!store.roles.has(roleId)) throw roleNotFound();
     assertPermissionsExist(store, permissions);
     const current = store.rolePermissions.get(roleId) ?? [];
     for (const p of permissions) {
@@ -67,7 +67,7 @@ export function addRolePermissions(store: Store, roleId: string, permissions: Pe
 }
 
 export function removeRolePermissions(store: Store, roleId: string, permissions: Permission[]): void {
-    if (!store.roles.has(roleId)) throw notFound('The role does not exist');
+    if (!store.roles.has(roleId)) throw roleNotFound();
     const current = store.rolePermissions.get(roleId) ?? [];
     store.rolePermissions.set(
         roleId,

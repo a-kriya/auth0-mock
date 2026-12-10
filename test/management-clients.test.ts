@@ -179,7 +179,7 @@ describe('Clients', () => {
         expect(missingName.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Payload validation error: 'name' is required and must be a non-empty string",
+            message: "Payload validation error: 'Missing required property: name'.",
             errorCode: 'invalid_body',
         });
     });
@@ -207,7 +207,7 @@ describe('Clients', () => {
             statusCode: 404,
             error: 'Not Found',
             message: 'The client does not exist',
-            errorCode: 'inexistent_resource',
+            errorCode: 'inexistent_client',
         });
     });
 
@@ -245,7 +245,7 @@ describe('Clients', () => {
         expect((await h.mgmt('PATCH', '/clients/nope', { name: 'x' })).status).toBe(404);
         const notObject = await h.mgmt('PATCH', `/clients/${spaId}`, []);
         expect(notObject.status).toBe(400);
-        expect(notObject.body.message).toBe('Payload validation error: expected a JSON object body');
+        expect(notObject.body.message).toBe("Payload validation error: 'Expected type object but found type array'.");
     });
 
     it('GET /clients filters by app_type, is_first_party and q=name', async () => {
@@ -395,14 +395,10 @@ describe('Client grants', () => {
 
         const missingClient = await h.mgmt('POST', '/client-grants', { audience: API_AUDIENCE });
         expect(missingClient.status).toBe(400);
-        expect(missingClient.body.message).toBe(
-            "Payload validation error: 'client_id' is required and must be a non-empty string"
-        );
+        expect(missingClient.body.message).toBe("Payload validation error: 'Missing required property: client_id'.");
         const missingAudience = await h.mgmt('POST', '/client-grants', { client_id: tenant.clients.spa.client_id });
         expect(missingAudience.status).toBe(400);
-        expect(missingAudience.body.message).toBe(
-            "Payload validation error: 'audience' is required and must be a non-empty string"
-        );
+        expect(missingAudience.body.message).toBe("Payload validation error: 'Missing required property: audience'.");
     });
 
     it('does not validate scopes against the resource server', async () => {
@@ -578,9 +574,7 @@ describe('Connections', () => {
         });
         const missingStrategy = await h.mgmt('POST', '/connections', { name: 'x' });
         expect(missingStrategy.status).toBe(400);
-        expect(missingStrategy.body.message).toBe(
-            "Payload validation error: 'strategy' is required and must be a non-empty string"
-        );
+        expect(missingStrategy.body.message).toBe("Payload validation error: 'Missing required property: strategy'.");
     });
 
     it('rejects a duplicate name with 409', async () => {
@@ -609,7 +603,7 @@ describe('Connections', () => {
             statusCode: 404,
             error: 'Not Found',
             message: 'The connection does not exist',
-            errorCode: 'inexistent_resource',
+            errorCode: 'inexistent_connection',
         });
 
         const databases = await h.mgmt('GET', '/connections?strategy=auth0');

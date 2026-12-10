@@ -47,8 +47,7 @@ function errorHandler(ctx: AppContext): ErrorRequestHandler {
             res.status(400).json({
                 statusCode: 400,
                 error: 'Bad Request',
-                message: 'Invalid JSON body',
-                errorCode: 'invalid_body',
+                message: 'Invalid request payload JSON format',
             });
             return;
         }

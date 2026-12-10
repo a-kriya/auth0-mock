@@ -12,6 +12,8 @@ export interface CollectionOptions {
     mergeKeys?: string[];
     /** On patch, `null` for a merge key removes the property instead of leaving an empty object. */
     nullRemovesMergeKeys?: boolean;
+    /** The error for an unknown identifier, when Auth0's differs from the generic one. */
+    missing?: () => Error;
 }
 
 export interface PatchOptions {
@@ -28,6 +30,7 @@ export class Collection<T extends Entity = Entity> {
     private readonly timestamps: boolean;
     private readonly mergeKeys: Set<string>;
     private readonly nullRemovesMergeKeys: boolean;
+    private readonly missing: () => Error;
     private readonly items = new Map<string, T>();
 
     constructor(name: string, options: CollectionOptions) {
@@ -36,6 +39,7 @@ export class Collection<T extends Entity = Entity> {
         this.timestamps = options.timestamps ?? false;
         this.mergeKeys = new Set(options.mergeKeys ?? []);
         this.nullRemovesMergeKeys = options.nullRemovesMergeKeys ?? false;
+        this.missing = options.missing ?? (() => notFound(`The ${this.name.replace(/s$/, '')} does not exist`));
     }
 
     get size(): number {
@@ -61,7 +65,7 @@ export class Collection<T extends Entity = Entity> {
 
     require(id: string, message?: string): T {
         const item = this.items.get(id);
-        if (!item) throw notFound(message ?? `The ${this.name.replace(/s$/, '')} does not exist`);
+        if (!item) throw message ? notFound(message) : this.missing();
         return clone(item);
     }
 
@@ -105,7 +109,7 @@ export class Collection<T extends Entity = Entity> {
      */
     patch(id: string, changes: Entity, options: PatchOptions = {}): T {
         const current = this.items.get(id);
-        if (!current) throw notFound(`The ${this.name.replace(/s$/, '')} does not exist`);
+        if (!current) throw this.missing();
         const merge = new Set([...this.mergeKeys, ...(options.mergeKeys ?? [])]);
         const next: Entity = { ...current };
         for (const [key, value] of Object.entries(changes)) {

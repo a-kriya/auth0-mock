@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, notFound } from '../../errors.ts';
+import { badRequest, userNotFound } from '../../errors.ts';
 import { findUserByEmail } from '../../model/users.ts';
 import { ensureBody, optionalString } from '../../model/validate.ts';
 import type { Entity } from '../../store/collection.ts';
@@ -17,7 +17,7 @@ export function ticketRoutes(ctx: AppContext): Router {
         const userId = optionalString(body, 'user_id');
         if (userId) {
             const user = store.users.get(userId);
-            if (!user) throw notFound('The user does not exist.');
+            if (!user) throw userNotFound();
             return user;
         }
         const email = optionalString(body, 'email');
@@ -28,7 +28,7 @@ export function ticketRoutes(ctx: AppContext): Router {
         const connection = store.connections.get(connectionId);
         if (!connection) throw badRequest('The connection does not exist.', 'inexistent_connection');
         const user = findUserByEmail(store, email, String(connection.name));
-        if (!user) throw notFound('The user does not exist.');
+        if (!user) throw userNotFound();
         return user;
     };
 

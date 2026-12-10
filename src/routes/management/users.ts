@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, mgmtError, notFound } from '../../errors.ts';
+import { badRequest, mgmtError, userNotFound } from '../../errors.ts';
 import { QuerySyntaxError, compileQuery } from '../../lucene.ts';
 import { describePermissions, parsePermissions, assertPermissionsExist } from '../../model/roles.ts';
 import { buildUser, deleteUser, findUserByEmail, publicUser, userPatchChanges } from '../../model/users.ts';
@@ -74,13 +74,13 @@ export function userRoutes(ctx: AppContext): Router {
     });
 
     router.get('/users/:id', requireScope('read:users'), (req, res) => {
-        const user = store.users.require(param(req, 'id'), 'The user does not exist.');
+        const user = store.users.require(param(req, 'id'));
         res.json(applyFields(view(user), req.query as Record<string, unknown>, ['user_id']));
     });
 
     router.patch('/users/:id', requireScope('update:users', 'update:users_app_metadata'), (req, res) => {
         const id = param(req, 'id');
-        const user = store.users.require(id, 'The user does not exist.');
+        const user = store.users.require(id);
         const changes = userPatchChanges(store, user, ensureBody(req.body));
         res.json(view(store.users.patch(id, changes)));
     });
@@ -94,7 +94,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.get('/users/:id/roles', requireScope('read:users', 'read:roles'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const page = parsePageQuery(req.query as Record<string, unknown>);
         res.json(pageResponse(paginate(store.rolesOf(id), page), 'roles', page));
     });
@@ -111,7 +111,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.post('/users/:id/roles', requireScope('update:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const current = store.userRoles.get(id) ?? [];
         for (const roleId of parseRoleIds(ensureBody(req.body))) if (!current.includes(roleId)) current.push(roleId);
         store.userRoles.set(id, current);
@@ -120,7 +120,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.delete('/users/:id/roles', requireScope('update:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const remove = new Set(parseRoleIds(ensureBody(req.body)));
         store.userRoles.set(
             id,
@@ -133,7 +133,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.get('/users/:id/permissions', requireScope('read:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const page = parsePageQuery(req.query as Record<string, unknown>);
         const direct = store.userPermissions.get(id) ?? [];
         const items = describePermissions(store, store.permissionsOf(id)).map((p) => {
@@ -171,7 +171,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.post('/users/:id/permissions', requireScope('update:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const permissions = parsePermissions(ensureBody(req.body));
         assertPermissionsExist(store, permissions);
         const current = store.userPermissions.get(id) ?? [];
@@ -184,7 +184,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.delete('/users/:id/permissions', requireScope('update:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         const permissions = parsePermissions(ensureBody(req.body));
         store.userPermissions.set(
             id,
@@ -194,12 +194,12 @@ export function userRoutes(ctx: AppContext): Router {
     });
 
     router.get('/users/:id/enrollments', requireScope('read:users'), (req, res) => {
-        if (!store.users.has(param(req, 'id'))) throw notFound('The user does not exist.');
+        if (!store.users.has(param(req, 'id'))) throw userNotFound();
         res.json([]);
     });
 
     router.get('/users/:id/logs', requireScope('read:users', 'read:logs'), (req, res) => {
-        if (!store.users.has(param(req, 'id'))) throw notFound('The user does not exist.');
+        if (!store.users.has(param(req, 'id'))) throw userNotFound();
         res.json([]);
     });
 
@@ -222,7 +222,7 @@ export function userRoutes(ctx: AppContext): Router {
 
     router.get('/user-blocks/:id', requireScope('read:users'), (req, res) => {
         const id = param(req, 'id');
-        if (!store.users.has(id)) throw notFound('The user does not exist.');
+        if (!store.users.has(id)) throw userNotFound();
         res.json({ blocked_for: store.userBlocks.get(id) ?? [] });
     });
 

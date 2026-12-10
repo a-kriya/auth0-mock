@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { tenantName, type AppContext } from '../../context.ts';
-import { notFound } from '../../errors.ts';
+import { clientNotFound } from '../../errors.ts';
 import { generateId } from '../../store/ids.ts';
 import { buildClient, buildClientGrant } from '../../model/clients.ts';
 import { applyFields, ensureBody, optionalStringArray } from '../../model/validate.ts';
@@ -40,12 +40,12 @@ export function clientRoutes(ctx: AppContext): Router {
     });
 
     router.get('/clients/:id', requireScope('read:clients'), (req, res) => {
-        const client = store.clients.require(param(req, 'id'), 'The client does not exist');
+        const client = store.clients.require(param(req, 'id'));
         res.json(applyFields(client, req.query as Record<string, unknown>, ['client_id']));
     });
 
     router.patch('/clients/:id', requireScope('update:clients'), (req, res) => {
-        if (!store.clients.has(param(req, 'id'))) throw notFound('The client does not exist');
+        if (!store.clients.has(param(req, 'id'))) throw clientNotFound();
         const body = ensureBody(req.body);
         const changes = { ...body };
         delete changes.client_id;
@@ -64,7 +64,7 @@ export function clientRoutes(ctx: AppContext): Router {
     });
 
     router.post('/clients/:id/rotate-secret', requireScope('update:client_keys'), (req, res) => {
-        if (!store.clients.has(param(req, 'id'))) throw notFound('The client does not exist');
+        if (!store.clients.has(param(req, 'id'))) throw clientNotFound();
         res.json(store.clients.patch(param(req, 'id'), { client_secret: generateId.clientSecret() }));
     });
 

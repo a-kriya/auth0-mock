@@ -12,6 +12,9 @@
   would reject fails the login with `user update failed: …`. On the password grants a denied or failed flow
   answers 500, a thrown error is reported with its own message, restricted claim names are ignored by
   `setCustomClaim`, and metadata left without any key is removed.
+- Errors use the wording, `errorCode` and status a real tenant returns. For example, unknown users answer
+  `inexistent_user`, absent fields `Missing required property: …`, and a bearer token that is not a JWT 400
+  `Bad HTTP authentication header format`.
 - `npm run probe` records how a server answers a fixed set of requests and `npm run probe:diff` compares a
   real tenant's answers with the mock's. See `scripts/probe/README.md`.
 

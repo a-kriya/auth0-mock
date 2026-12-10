@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, notFound } from '../../errors.ts';
+import { badRequest, resourceServerNotFound } from '../../errors.ts';
 import { buildResourceServer, findResourceServer, normalizeScopes } from '../../model/resource-servers.ts';
 import { applyFields, ensureBody } from '../../model/validate.ts';
 import { pageResponse, paginate, parsePageQuery } from '../../util/pagination.ts';
@@ -29,13 +29,13 @@ export function resourceServerRoutes(ctx: AppContext): Router {
 
     router.get('/resource-servers/:id', requireScope('read:resource_servers'), (req, res) => {
         const rs = findResourceServer(store, param(req, 'id'));
-        if (!rs) throw notFound('The resource server does not exist');
+        if (!rs) throw resourceServerNotFound();
         res.json(applyFields(rs, req.query as Record<string, unknown>, ['id', 'identifier']));
     });
 
     router.patch('/resource-servers/:id', requireScope('update:resource_servers'), (req, res) => {
         const rs = findResourceServer(store, param(req, 'id'));
-        if (!rs) throw notFound('The resource server does not exist');
+        if (!rs) throw resourceServerNotFound();
         const body = ensureBody(req.body);
         if ('identifier' in body && body.identifier !== rs.identifier) {
             throw badRequest("Payload validation error: 'identifier' cannot be changed");

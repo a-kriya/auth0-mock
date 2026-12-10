@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { jwtVerify } from 'jose';
 import type { AppContext } from '../../context.ts';
-import { forbidden, unauthorized } from '../../errors.ts';
+import { forbidden, mgmtError, unauthorized } from '../../errors.ts';
 import { managementAudience } from '../../model/resource-servers.ts';
 
 export interface ManagementAuth {
@@ -31,15 +31,21 @@ export function managementAuthentication(ctx: AppContext): RequestHandler {
                 } satisfies ManagementAuth;
                 return next();
             }
+            if (!/^[\w-]+\.[\w-]+\.[\w-]*$/.test(token)) {
+                throw mgmtError(400, 'Bad HTTP authentication header format', 'Bearer');
+            }
             let payload;
             try {
                 ({ payload } = await jwtVerify(token, ctx.key.publicKey, {
                     issuer: ctx.issuer,
-                    audience: managementAudience(ctx.issuer),
                     algorithms: ['RS256'],
                 }));
             } catch {
                 throw unauthorized('Invalid token');
+            }
+            const audiences = [payload.aud ?? []].flat();
+            if (!audiences.includes(managementAudience(ctx.issuer))) {
+                throw unauthorized(`Bad audience: ${audiences.join(' ')}`);
             }
             const scopes = typeof payload.scope === 'string' ? payload.scope.split(' ').filter(Boolean) : [];
             res.locals.managementAuth = {

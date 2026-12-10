@@ -44,8 +44,19 @@ describe('Management API authentication', () => {
         expect(await res.json()).toEqual({ statusCode: 401, error: 'Unauthorized', message: 'Missing authentication' });
     });
 
-    it('rejects garbage tokens', async () => {
+    it('rejects tokens that are not JWTs as a malformed header', async () => {
         const res = await h.mgmt('GET', '/users', undefined, 'not-a-jwt');
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'Bad HTTP authentication header format',
+            errorCode: 'Bearer',
+        });
+    });
+
+    it('rejects JWTs it did not sign', async () => {
+        const res = await h.mgmt('GET', '/users', undefined, 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln');
         expect(res.status).toBe(401);
         expect(res.body).toEqual({ statusCode: 401, error: 'Unauthorized', message: 'Invalid token' });
     });
@@ -60,7 +71,7 @@ describe('Management API authentication', () => {
         expect(token.status).toBe(200);
         const res = await h.mgmt('GET', '/users', undefined, token.body.access_token);
         expect(res.status).toBe(401);
-        expect(res.body.message).toBe('Invalid token');
+        expect(res.body.message).toBe(`Bad audience: ${API_AUDIENCE}`);
     });
 
     it('accepts a client_credentials token for the Management API within its granted scopes', async () => {
@@ -143,8 +154,7 @@ describe('Management API authentication', () => {
         expect(await invalid.json()).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: 'Invalid JSON body',
-            errorCode: 'invalid_body',
+            message: 'Invalid request payload JSON format',
         });
     });
 });
@@ -224,7 +234,7 @@ describe('Tenant settings', () => {
         expect(res.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: 'Payload validation error: expected a JSON object body',
+            message: "Payload validation error: 'Expected type object but found type array'.",
             errorCode: 'invalid_body',
         });
     });
@@ -314,7 +324,7 @@ describe('Resource servers', () => {
         expect(missing.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Payload validation error: 'identifier' is required and must be a non-empty string",
+            message: "Payload validation error: 'Missing required property: identifier'.",
             errorCode: 'invalid_body',
         });
         const badScopes = await h.mgmt('POST', '/resource-servers', {
@@ -362,7 +372,7 @@ describe('Resource servers', () => {
             statusCode: 404,
             error: 'Not Found',
             message: 'The resource server does not exist',
-            errorCode: 'inexistent_resource',
+            errorCode: 'inexistent_resource_server',
         });
 
         const fields = await h.mgmt('GET', `/resource-servers/${ordersId}?fields=name`);
@@ -513,9 +523,7 @@ describe('Roles', () => {
 
         const missing = await h.mgmt('POST', '/roles', { description: 'x' });
         expect(missing.status).toBe(400);
-        expect(missing.body.message).toBe(
-            "Payload validation error: 'name' is required and must be a non-empty string"
-        );
+        expect(missing.body.message).toBe("Payload validation error: 'Missing required property: name'.");
     });
 
     it('rejects a duplicate name with 409', async () => {
@@ -561,8 +569,7 @@ describe('Roles', () => {
         expect(gone.body).toEqual({
             statusCode: 404,
             error: 'Not Found',
-            message: 'The role does not exist',
-            errorCode: 'inexistent_resource',
+            message: 'The role does not exist.',
         });
         expect((await h.mgmt('PATCH', `/roles/${created.id}`, { name: 'x' })).status).toBe(404);
         expect((await h.mgmt('DELETE', `/roles/${created.id}`)).status).toBe(204);
@@ -625,7 +632,7 @@ describe('Roles', () => {
             permissions: [permission('read:things')],
         });
         expect(unknownRole.status).toBe(404);
-        expect(unknownRole.body.message).toBe('The role does not exist');
+        expect(unknownRole.body.message).toBe('The role does not exist.');
 
         // Re-adding an assigned permission is idempotent.
         expect(

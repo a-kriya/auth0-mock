@@ -120,7 +120,7 @@ describe('Users', () => {
         expect(noConnection.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Payload validation error: 'connection' is required and must be a non-empty string",
+            message: "Payload validation error: 'Missing required property: connection'.",
             errorCode: 'invalid_body',
         });
         const noEmail = await h.mgmt('POST', '/users', { connection: CONNECTION, password: PASSWORD });
@@ -201,7 +201,7 @@ describe('Users', () => {
             statusCode: 404,
             error: 'Not Found',
             message: 'The user does not exist.',
-            errorCode: 'inexistent_resource',
+            errorCode: 'inexistent_user',
         });
     });
 
@@ -865,7 +865,7 @@ describe('Tickets', () => {
             statusCode: 404,
             error: 'Not Found',
             message: 'The user does not exist.',
-            errorCode: 'inexistent_resource',
+            errorCode: 'inexistent_user',
         });
         expect((await h.mgmt('POST', '/tickets/email-verification', { user_id: 'auth0|nope' })).status).toBe(404);
 

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { badRequest, notFound } from '../../errors.ts';
+import { badRequest, roleNotFound } from '../../errors.ts';
 import {
     addRolePermissions,
     buildRole,
@@ -30,7 +30,7 @@ export function roleRoutes(ctx: AppContext): Router {
     });
 
     router.get('/roles/:id', requireScope('read:roles'), (req, res) => {
-        res.json(store.roles.require(param(req, 'id'), 'The role does not exist'));
+        res.json(store.roles.require(param(req, 'id')));
     });
 
     router.patch('/roles/:id', requireScope('update:roles'), (req, res) => {
@@ -59,7 +59,7 @@ export function roleRoutes(ctx: AppContext): Router {
     });
 
     router.get('/roles/:id/permissions', requireScope('read:roles'), (req, res) => {
-        if (!store.roles.has(param(req, 'id'))) throw notFound('The role does not exist');
+        if (!store.roles.has(param(req, 'id'))) throw roleNotFound();
         const page = parsePageQuery(req.query as Record<string, unknown>);
         const items = describePermissions(store, store.rolePermissions.get(param(req, 'id')) ?? []);
         res.json(pageResponse(paginate(items, page), 'permissions', page));
@@ -76,7 +76,7 @@ export function roleRoutes(ctx: AppContext): Router {
     });
 
     router.get('/roles/:id/users', requireScope('read:roles', 'read:users'), (req, res) => {
-        if (!store.roles.has(param(req, 'id'))) throw notFound('The role does not exist');
+        if (!store.roles.has(param(req, 'id'))) throw roleNotFound();
         const page = parsePageQuery(req.query as Record<string, unknown>);
         const items = [...store.userRoles.entries()]
             .filter(([, roles]) => roles.includes(param(req, 'id')))
@@ -90,7 +90,7 @@ export function roleRoutes(ctx: AppContext): Router {
     });
 
     router.post('/roles/:id/users', requireScope('update:roles', 'update:users'), (req, res) => {
-        if (!store.roles.has(param(req, 'id'))) throw notFound('The role does not exist');
+        if (!store.roles.has(param(req, 'id'))) throw roleNotFound();
         const body = ensureBody(req.body);
         if (!Array.isArray(body.users) || body.users.some((u) => typeof u !== 'string')) {
             throw badRequest("Payload validation error: 'users' must be an array of user ids");

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-10)
 
 - User metadata is validated as Auth0 does. Keys that are empty or contain `.` or `$` are rejected at any
   depth, as are metadata that is not an object and the reserved `app_metadata` names, with Auth0's messages and

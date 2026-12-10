@@ -198,7 +198,7 @@ resource name so Terraform-created resources receive the values you expect:
   confidential) present their secret
 - Brute-force protection from `attack-protection/brute-force-protection` (`max_attempts`, per identifier and IP,
   `blocked_for` on the user, `429 too_many_attempts` with Auth0's message), `blocked` users
-  (`403 unauthorized: user is blocked`), `403 invalid_grant: Wrong email or password.`
+  (`403 invalid_grant: user is blocked`), `403 invalid_grant: Wrong email or password.`
 - Auth0's error envelopes: `{ error, error_description }` for authentication,
   `{ statusCode, error, message, errorCode }` for the Management API
 

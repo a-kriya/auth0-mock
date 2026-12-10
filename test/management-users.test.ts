@@ -857,7 +857,9 @@ describe('Tickets', () => {
         expect(emailOnly.body.message).toBe(
             "Payload validation error: 'user_id' or both 'email' and 'connection_id' are required"
         );
-        expect((await h.mgmt('POST', '/tickets/password-change', {})).status).toBe(400);
+        const noUser = await h.mgmt('POST', '/tickets/password-change', {});
+        expect(noUser.status).toBe(400);
+        expect(noUser.body.message).toBe("Payload validation error: 'Missing required property: email'.");
     });
 
     it('404 for an unknown user; 400 for client_id with result_url or an unknown client', async () => {

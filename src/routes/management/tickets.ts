@@ -22,6 +22,9 @@ export function ticketRoutes(ctx: AppContext): Router {
         }
         const email = optionalString(body, 'email');
         const connectionId = optionalString(body, 'connection_id');
+        if (!email && !connectionId) {
+            throw badRequest("Payload validation error: 'Missing required property: email'.");
+        }
         if (!email || !connectionId) {
             throw badRequest("Payload validation error: 'user_id' or both 'email' and 'connection_id' are required");
         }

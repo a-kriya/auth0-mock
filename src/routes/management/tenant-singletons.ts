@@ -57,7 +57,8 @@ export function tenantSingletonRoutes(ctx: AppContext): Router {
     });
 
     router.get('/emails/provider', requireScope('read:email_provider'), (req, res) => {
-        if (!store.emailProvider) throw notFound('There is no configured email provider', 'inexistent_email_provider');
+        if (!store.emailProvider)
+            throw notFound('There is not a configured email provider', 'inexistent_email_provider');
         const provider = { ...store.emailProvider };
         if (String(req.query.include_fields) !== 'true' || !String(req.query.fields ?? '').includes('credentials')) {
             delete provider.credentials;
@@ -73,7 +74,8 @@ export function tenantSingletonRoutes(ctx: AppContext): Router {
         res.status(201).json(view);
     });
     router.patch('/emails/provider', requireScope('update:email_provider'), (req, res) => {
-        if (!store.emailProvider) throw notFound('There is no configured email provider', 'inexistent_email_provider');
+        if (!store.emailProvider)
+            throw notFound('There is not a configured email provider', 'inexistent_email_provider');
         store.emailProvider = mergeSettings(store.emailProvider, ensureBody(req.body));
         const { credentials: _c, ...view } = store.emailProvider;
         res.json(view);

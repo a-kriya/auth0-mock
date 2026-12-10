@@ -11,6 +11,7 @@ const THEME_SECTIONS = ['borders', 'colors', 'fonts', 'page_background', 'widget
 const EMAIL_TEMPLATE_NAMES = new Set([
     'verify_email',
     'verify_email_by_code',
+    'auth_email_by_code',
     'reset_email',
     'reset_email_by_code',
     'welcome_email',
@@ -19,9 +20,15 @@ const EMAIL_TEMPLATE_NAMES = new Set([
     'enrollment_email',
     'mfa_oob_code',
     'user_invitation',
+    'async_approval',
     'change_password',
     'password_reset',
 ]);
+
+const TEMPLATE_NAME_DESCRIPTION =
+    'Template name. Can be `verify_email`, `verify_email_by_code`, `auth_email_by_code`, `reset_email`, ' +
+    '`reset_email_by_code`, `welcome_email`, `blocked_account`, `stolen_credentials`, `enrollment_email`, ' +
+    '`mfa_oob_code`, `user_invitation`, `async_approval`, `change_password` (legacy), or `password_reset` (legacy)';
 
 /** Branding themes (one per tenant, like Auth0) and email templates. */
 export function brandingThemeRoutes(ctx: AppContext): Router {
@@ -30,7 +37,9 @@ export function brandingThemeRoutes(ctx: AppContext): Router {
 
     router.get('/branding/themes/default', requireScope('read:branding'), (_req, res) => {
         const theme = store.brandingThemes.all()[0];
-        if (!theme) throw notFound('Theme not found', 'theme_not_found');
+        if (!theme) {
+            throw notFound('There was an error retrieving branding settings: invalid theme ID', 'theme_not_found');
+        }
         res.json(theme);
     });
 
@@ -70,6 +79,15 @@ export function brandingThemeRoutes(ctx: AppContext): Router {
         if (!EMAIL_TEMPLATE_NAMES.has(raw)) throw badRequest(`Unknown email template '${raw}'`, 'invalid_template');
         return raw;
     };
+    const templateNameInPath = (raw: string): string => {
+        if (!EMAIL_TEMPLATE_NAMES.has(raw)) {
+            throw badRequest(
+                `Path validation error: 'Invalid value "${raw}"' on property templateName (${TEMPLATE_NAME_DESCRIPTION}).`,
+                'invalid_uri'
+            );
+        }
+        return raw;
+    };
 
     router.post('/email-templates', requireScope('create:email_templates'), (req, res) => {
         const body = ensureBody(req.body);
@@ -84,13 +102,13 @@ export function brandingThemeRoutes(ctx: AppContext): Router {
     });
 
     router.get('/email-templates/:name', requireScope('read:email_templates'), (req, res) => {
-        const template = store.emailTemplates.get(templateName(param(req, 'name')));
-        if (!template) throw notFound('The email template does not exist', 'inexistent_email_template');
+        const template = store.emailTemplates.get(templateNameInPath(param(req, 'name')));
+        if (!template) throw notFound('The template does not exist.', 'inexistent_email_template');
         res.json(template);
     });
 
     router.put('/email-templates/:name', requireScope('update:email_templates'), (req, res) => {
-        const name = templateName(param(req, 'name'));
+        const name = templateNameInPath(param(req, 'name'));
         const body = ensureBody(req.body);
         const template = { enabled: true, syntax: 'liquid', ...body, template: name };
         store.emailTemplates.set(name, template);
@@ -98,9 +116,9 @@ export function brandingThemeRoutes(ctx: AppContext): Router {
     });
 
     router.patch('/email-templates/:name', requireScope('update:email_templates'), (req, res) => {
-        const name = templateName(param(req, 'name'));
+        const name = templateNameInPath(param(req, 'name'));
         const current = store.emailTemplates.get(name);
-        if (!current) throw notFound('The email template does not exist', 'inexistent_email_template');
+        if (!current) throw notFound('The template does not exist.', 'inexistent_email_template');
         const template = { ...current, ...ensureBody(req.body), template: name };
         store.emailTemplates.set(name, template);
         res.json(template);

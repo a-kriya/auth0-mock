@@ -868,7 +868,7 @@ describe('Branding', () => {
         expect(gone.body).toEqual({
             statusCode: 404,
             error: 'Not Found',
-            message: 'Theme not found',
+            message: 'There was an error retrieving branding settings: invalid theme ID',
             errorCode: 'theme_not_found',
         });
         expect((await h.mgmt('GET', `/branding/themes/${id}`)).status).toBe(404);
@@ -946,12 +946,15 @@ describe('Email templates and provider', () => {
         expect(missing.body).toEqual({
             statusCode: 404,
             error: 'Not Found',
-            message: 'The email template does not exist',
+            message: 'The template does not exist.',
             errorCode: 'inexistent_email_template',
         });
         const unknown = await h.mgmt('GET', '/email-templates/bogus');
         expect(unknown.status).toBe(400);
-        expect(unknown.body.errorCode).toBe('invalid_template');
+        expect(unknown.body.errorCode).toBe('invalid_uri');
+        expect(unknown.body.message).toContain(
+            `Path validation error: 'Invalid value "bogus"' on property templateName`
+        );
     });
 
     it('PUT replaces and PATCH merges', async () => {
@@ -1002,7 +1005,7 @@ describe('Email templates and provider', () => {
         expect(none.body).toEqual({
             statusCode: 404,
             error: 'Not Found',
-            message: 'There is no configured email provider',
+            message: 'There is not a configured email provider',
             errorCode: 'inexistent_email_provider',
         });
 

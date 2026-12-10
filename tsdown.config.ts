@@ -7,7 +7,7 @@ export default defineConfig({
     outDir: 'dist',
     format: 'esm',
     platform: 'node',
-    target: 'node24',
+    target: 'node26',
     unbundle: true,
     outExtensions: () => ({ js: '.js' }),
     sourcemap: true,

@@ -13,3 +13,4 @@ certs/
 .terraform.lock.hcl
 .DS_Store
 coverage/
+probe-results/

@@ -12,6 +12,8 @@
   would reject fails the login with `user update failed: …`. On the password grants a denied or failed flow
   answers 500, a thrown error is reported with its own message, restricted claim names are ignored by
   `setCustomClaim`, and metadata left without any key is removed.
+- `npm run probe` records how a server answers a fixed set of requests and `npm run probe:diff` compares a
+  real tenant's answers with the mock's. See `scripts/probe/README.md`.
 
 ## 0.1.2 (2026-10-08)
 

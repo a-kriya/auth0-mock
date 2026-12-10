@@ -248,6 +248,10 @@ npm run lint       # tsc, oxlint, oxfmt --check
 npm run build      # tsdown → dist/
 ```
 
+To check the emulator against a real tenant, `npm run probe` records how a server answers a fixed set of
+requests and `npm run probe:diff` compares a tenant's answers with the mock's. See
+[scripts/probe/README.md](scripts/probe/README.md).
+
 ## License
 
 [MIT](LICENSE)

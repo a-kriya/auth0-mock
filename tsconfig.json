@@ -1,5 +1,5 @@
 {
-  "include": ["bin", "src", "test", "*.config.ts"],
+  "include": ["bin", "scripts", "src", "test", "*.config.ts"],
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023"],

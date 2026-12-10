@@ -43,6 +43,8 @@
     "test:watch": "vitest",
     "lint": "tsc --noEmit && oxlint && oxfmt --check",
     "lint:fix": "oxlint --fix && oxfmt",
+    "probe": "node scripts/probe-auth0.ts",
+    "probe:diff": "node scripts/probe-diff.ts",
     "prepack": "npm run build"
   },
   "dependencies": {

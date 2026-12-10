@@ -29,6 +29,7 @@ export const generateId = {
     authorizationCode: () => randomString(43, URL_SAFE),
     refreshToken: () => `v1.M${randomString(60, URL_SAFE)}`,
     sessionId: () => randomString(32, URL_SAFE),
+    resetState: () => randomString(32, URL_SAFE),
     logId: () => `90020${randomHex(12)}`,
 };
 

@@ -799,11 +799,11 @@ describe('Tickets', () => {
         return id;
     };
 
-    it('POST /tickets/password-change returns a reset URL under lo/reset', async () => {
+    it('POST /tickets/password-change returns a reset URL under u/reset-verify', async () => {
         const res = await h.mgmt('POST', '/tickets/password-change', { user_id: tenant.users.alice });
         expect(res.status).toBe(201);
         expect(Object.keys(res.body)).toEqual(['ticket']);
-        const first = expectTicket(res.body.ticket, 'lo/reset');
+        const first = expectTicket(res.body.ticket, 'u/reset-verify');
 
         const second = await h.mgmt('POST', '/tickets/password-change', {
             user_id: tenant.users.alice,
@@ -813,7 +813,7 @@ describe('Tickets', () => {
             result_url: 'https://app.example.com/done',
         });
         expect(second.status).toBe(201);
-        expect(expectTicket(second.body.ticket, 'lo/reset')).not.toBe(first);
+        expect(expectTicket(second.body.ticket, 'u/reset-verify')).not.toBe(first);
     });
 
     it('POST /tickets/email-verification returns a URL under u/email-verification', async () => {
@@ -832,7 +832,7 @@ describe('Tickets', () => {
             connection_id: tenant.connection.id,
         });
         expect(res.status).toBe(201);
-        expectTicket(res.body.ticket, 'lo/reset');
+        expectTicket(res.body.ticket, 'u/reset-verify');
 
         const unknownConnection = await h.mgmt('POST', '/tickets/password-change', {
             email: 'alice@example.com',

@@ -1,27 +1,11 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { badRequest, conflict } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Store } from '../store/store.ts';
 import { isPlainObject } from '../util/merge.ts';
+import { newPasswordHash, passwordChange, passwordError, passwordPolicyOf, passwordProblem } from './passwords.ts';
 import { jsonTypeName, optionalString, rejectInvalidFieldNames, requireString } from './validate.ts';
-
-const SCRYPT = { N: 1024, r: 8, p: 1 };
-
-export function hashPassword(password: string): string {
-    const salt = randomBytes(16);
-    const hash = scryptSync(password, salt, 32, SCRYPT);
-    return `scrypt$${salt.toString('base64url')}$${hash.toString('base64url')}`;
-}
-
-export function verifyPassword(stored: unknown, password: string): boolean {
-    if (typeof stored !== 'string') return false;
-    const [scheme, salt, hash] = stored.split('$');
-    if (scheme !== 'scrypt' || !salt || !hash) return false;
-    const expected = Buffer.from(hash, 'base64url');
-    const actual = scryptSync(password, Buffer.from(salt, 'base64url'), expected.length, SCRYPT);
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
 
 export function gravatar(email: string): string {
     const digest = createHash('md5').update(email.trim().toLowerCase()).digest('hex');
@@ -50,7 +34,7 @@ export function findUserByEmail(store: Store, email: string, connection?: string
 
 /** The view returned by the Management API: internal fields removed, brute-force blocks attached. */
 export function publicUser(store: Store, user: Entity): Entity {
-    const { password_hash: _p, ...view } = user;
+    const { password_hash: _p, password_history: _h, ...view } = user;
     const blocks = store.userBlocks.get(String(user.user_id));
     if (blocks && blocks.length > 0) view.blocked_for = blocks.map((b) => ({ ...b }));
     return view;
@@ -138,6 +122,9 @@ export function buildUser(store: Store, input: Entity): Entity {
 
     const password = optionalString(input, 'password');
     if (isDatabase && !password) throw badRequest('"password" is required');
+    const policy = passwordPolicyOf(connection);
+    const problem = isDatabase && password ? passwordProblem(policy, password) : undefined;
+    if (problem) throw passwordError(problem);
 
     const provider = isDatabase ? 'auth0' : strategy;
     const providedId = optionalString(input, 'user_id');
@@ -164,7 +151,7 @@ export function buildUser(store: Store, input: Entity): Entity {
     }
     if (input.phone_number !== undefined) user.phone_verified = input.phone_verified === true;
     if (input.blocked === true) user.blocked = true;
-    if (password) user.password_hash = hashPassword(password);
+    if (password) user.password_hash = newPasswordHash(policy, password);
     return user;
 }
 
@@ -185,6 +172,7 @@ export function userPatchChanges(store: Store, user: Entity, body: Entity): Enti
         'last_ip',
         'logins_count',
         'password_hash',
+        'password_history',
     ]);
     for (const [key, value] of Object.entries(body)) {
         if (ignored.has(key) || value === undefined) continue;
@@ -193,8 +181,10 @@ export function userPatchChanges(store: Store, user: Entity, body: Entity): Enti
     validateUserMetadata(changes, 'update');
     if ('password' in changes) {
         const password = requireString(body, 'password');
-        changes.password_hash = hashPassword(password);
-        changes.last_password_reset = new Date().toISOString();
+        const policy = passwordPolicyOf(store.connectionByName(userConnection(user) ?? ''));
+        const problem = passwordProblem(policy, password, user);
+        if (problem) throw passwordError(problem);
+        Object.assign(changes, passwordChange(policy, user, password));
         delete changes.password;
     }
     if ('email' in changes) {
@@ -217,6 +207,8 @@ export function deleteUser(store: Store, userId: string): void {
     store.userRoles.delete(userId);
     store.userPermissions.delete(userId);
     store.userBlocks.delete(userId);
+    // A ticket is for one user: a later user with the same id must not inherit its links.
+    for (const ticket of store.tickets.filter((t) => t.user_id === userId)) store.deleteTicket(String(ticket.id));
     for (const [key, session] of store.sessions) if (session.user_id === userId) store.sessions.delete(key);
     for (const [key, token] of store.refreshTokens) if (token.user_id === userId) store.refreshTokens.delete(key);
 }

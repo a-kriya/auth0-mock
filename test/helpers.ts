@@ -109,7 +109,12 @@ export async function provisionTenant(h: Harness): Promise<Tenant> {
         await h.mgmt('POST', '/connections', {
             name: 'Username-Password-Authentication',
             strategy: 'auth0',
-            options: { disable_signup: true, brute_force_protection: true, password_policy: 'good' },
+            options: {
+                disable_signup: true,
+                brute_force_protection: true,
+                passwordPolicy: 'good',
+                password_complexity_options: { min_length: 8 },
+            },
         }),
         201
     );

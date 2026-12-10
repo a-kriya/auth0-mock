@@ -74,7 +74,7 @@ describe('GET /authorize and the login page', () => {
         expect(res.headers.get('content-type')).toContain('text/html');
         const html = await res.text();
         expect(html).toContain(
-            '<input id="username" name="username" type="email" value="alice@example.com" readonly autocomplete="username">'
+            '<input id="username" name="username" type="text" value="alice@example.com" readonly autocomplete="username">'
         );
         expect(html).toContain('<input id="password" name="password" type="password"');
         expect(html).toContain('<button type="submit" name="action" value="default">');
@@ -85,7 +85,7 @@ describe('GET /authorize and the login page', () => {
 
         const plain = await h.fetch(`/u/login?state=${loginState(await authorize(h, params()))}`);
         const plainHtml = await plain.text();
-        expect(plainHtml).toContain('<input id="username" name="username" type="email" value="" required');
+        expect(plainHtml).toContain('<input id="username" name="username" type="text" value="" required');
         expect(plainHtml).not.toContain('readonly');
     });
 
@@ -96,7 +96,7 @@ describe('GET /authorize and the login page', () => {
         expect(res.headers.get('content-type')).toContain('text/html');
         const html = await res.text();
         expect(html).toContain(
-            '<span id="error-element-password" class="error-message">Wrong email or password</span>'
+            '<span id="error-element-password" class="error-message" data-error-code="wrong-email-credentials">Wrong email or password</span>'
         );
         expect(html).toContain('value="alice@example.com"');
         expect(html).toContain('class="error"');
@@ -106,6 +106,35 @@ describe('GET /authorize and the login page', () => {
         const unknown = await submitLogin(h, state, 'nobody@example.com', PASSWORD);
         expect(unknown.status).toBe(400);
         expect(await unknown.text()).toContain('Wrong email or password');
+    });
+
+    it('sends a blocked user with the right password back to the application', async () => {
+        const blocked = await h.mgmt('POST', '/users', {
+            connection: REALM,
+            email: 'blocked@example.com',
+            password: PASSWORD,
+            blocked: true,
+        });
+        expect(blocked.status).toBe(201);
+
+        // With a wrong password the user is only told that it is wrong.
+        const wrong = await submitLogin(h, loginState(await authorize(h, params())), 'blocked@example.com', 'nope');
+        expect(wrong.status).toBe(400);
+        const html = await wrong.text();
+        expect(html).toContain(
+            '<span id="error-element-username" class="error-message" data-error-code="wrong-email-credentials"></span>'
+        );
+        expect(html).toContain('Wrong email or password');
+
+        const state = loginState(await authorize(h, params({ state: 'blocked-state' })));
+        const res = await submitLogin(h, state, 'blocked@example.com', PASSWORD);
+        expect(res.status).toBe(302);
+        expect(res.headers.get('location')).toBe(
+            `http://localhost:3000/?error=unauthorized&error_description=user%20is%20blocked&state=blocked-state&iss=${encodeURIComponent(h.issuer)}`
+        );
+        expect(sessionCookies(res)).toEqual([]);
+        // The login cannot be tried again with the same form.
+        expect((await submitLogin(h, state, 'blocked@example.com', PASSWORD)).status).toBe(400);
     });
 
     it('redirects with a code, sets a session cookie and exchanges the code with PKCE', async () => {
@@ -254,7 +283,7 @@ describe('GET /authorize and the login page', () => {
         const res = await authorize(h, params({ prompt: 'none', state: 'silent-2' }));
         expect(res.status).toBe(302);
         expect(res.headers.get('location')).toBe(
-            'http://localhost:3000/?error=login_required&error_description=Login+required&state=silent-2'
+            'http://localhost:3000/?error=login_required&error_description=Login%20required&state=silent-2'
         );
 
         const webMessage = await authorize(h, params({ prompt: 'none', response_mode: 'web_message' }));
@@ -353,7 +382,7 @@ describe('GET /authorize and the login page', () => {
         const silent = await authorize(h, params({ prompt: 'none', state: 'after-logout' }), login.sid);
         expect(silent.status).toBe(302);
         expect(silent.headers.get('location')).toBe(
-            'http://localhost:3000/?error=login_required&error_description=Login+required&state=after-logout'
+            'http://localhost:3000/?error=login_required&error_description=Login%20required&state=after-logout'
         );
 
         const noReturn = await h.fetch('/v2/logout');
@@ -427,47 +456,77 @@ describe('password-change and email-verification tickets', () => {
         });
     const ticketOf = (url: string) => new URL(url).searchParams.get('ticket') ?? '';
 
+    /** Open a ticket link the way a browser does: the link redirects to the form, which is addressed by `state`. */
+    const open = async (ticketUrl: string) => {
+        const verify = await h.fetch(`/u/reset-verify?ticket=${ticketOf(ticketUrl)}`);
+        const location = verify.headers.get('location') ?? '';
+        return { verify, form: location, page: location ? await h.fetch(location) : undefined };
+    };
+    const submit = (form: string, password: string, repeated = password) =>
+        postForm(h, form, { 'password-reset': password, 're-enter-password': repeated, action: 'default' });
+    const title = (html: string) => /<title>(.*?)<\/title>/.exec(html)?.[1];
+
     it('changes the password through a single-use ticket page', async () => {
+        const spa = t.clients.spa.client_id;
+        await h.mgmt('PATCH', `/clients/${spa}`, { initiate_login_uri: 'https://app.example.com/login' });
         await h.mgmt('PATCH', `/users/${encodeURIComponent(t.users.bob)}`, { email_verified: false });
         const created = await h.mgmt('POST', '/tickets/password-change', {
             user_id: t.users.bob,
+            client_id: spa,
             mark_email_as_verified: true,
-            result_url: 'http://localhost:3000/done',
+            includeEmailInRedirect: true,
         });
         expect(created.status).toBe(201);
-        expect(created.body.ticket).toMatch(new RegExp(`^${h.issuer}lo/reset\\?ticket=[A-Za-z0-9_-]{43}#$`));
-        const ticket = ticketOf(created.body.ticket);
-        const path = `/lo/reset?ticket=${ticket}`;
+        expect(created.body.ticket).toMatch(new RegExp(`^${h.issuer}u/reset-verify\\?ticket=[A-Za-z0-9_-]{43}#$`));
 
-        const page = await h.fetch(path);
-        expect(page.status).toBe(200);
-        expect(page.headers.get('content-type')).toContain('text/html');
-        const html = await page.text();
-        expect(html).toContain(`<form method="post" action="${path}">`);
-        expect(html).toContain('<input id="password" name="password" type="password"');
-        expect(html).toContain('<input id="re-password" name="re-password" type="password"');
-        expect(html).toContain('bob@example.com');
+        const { verify, form, page } = await open(created.body.ticket);
+        expect(verify.status).toBe(302);
+        expect(form).toMatch(/^\/u\/reset-password\/change\?state=[A-Za-z0-9_-]{32}$/);
+        expect(page?.status).toBe(200);
+        expect(page?.headers.get('content-type')).toContain('text/html');
+        const html = (await page?.text()) ?? '';
+        expect(title(html)).toBe('Reset your password | Example SPA');
+        expect(html).toContain('<form method="POST" data-form-primary="true">');
+        expect(html).toMatch(/<input [^>]*id="password-reset" type="password"[^>]* name="password-reset">/);
+        expect(html).toMatch(/<input [^>]*id="re-enter-password" type="password"[^>]* name="re-enter-password">/);
+        expect(html).toContain('<input type="hidden" name="passwordPolicy.isFlexible" value="false">');
+        expect(html).toContain('<input type="hidden" name="strengthPolicy" value="good">');
+        expect(html).toContain('<input type="hidden" name="complexityOptions.minLength" value="8">');
+        expect(html).toContain('<span aria-hidden="true">At least 8 characters</span>');
+        expect(html).toContain('<span aria-hidden="true">At least 3 of the following:</span>');
+        expect(html).toContain(
+            '<button type="submit" value="default" data-action-button-primary="true" name="action">'
+        );
+        expect(html).not.toContain('bob@example.com');
 
-        const mismatch = await postForm(h, path, { password: 'NewPassw0rd!', 're-password': 'Different0!' });
+        const mismatch = await submit(form, 'NewPassw0rd!', 'Different0!');
         expect(mismatch.status).toBe(400);
-        expect(await mismatch.text()).toContain(
-            '<span id="error-element-password" class="error-message">Passwords do not match</span>'
+        const mismatchHtml = await mismatch.text();
+        expect(mismatchHtml).toContain(
+            '<span id="error-element-password-reset" class="ulp-input-error-message screen-reader-only" data-error-code="password-mismatch">Passwords don&#39;t match</span>'
+        );
+        expect(mismatchHtml).toContain(
+            '<span id="error-element-re-enter-password" class="ulp-input-error-message" data-error-code="password-mismatch">Passwords don&#39;t match</span>'
         );
 
-        const weak = await postForm(h, path, { password: 'short', 're-password': 'short' });
+        // Eight characters of two types: the `good` policy asks for three of the four.
+        const weak = await submit(form, 'aaaaaaa1');
         expect(weak.status).toBe(400);
-        expect(await weak.text()).toContain('Password is too weak');
-
-        const done = await postForm(h, path, { password: 'NewPassw0rd!', 're-password': 'NewPassw0rd!' });
-        expect(done.status).toBe(302);
-        const location = new URL(done.headers.get('location') ?? 'about:blank');
-        expect(`${location.origin}${location.pathname}`).toBe('http://localhost:3000/done');
-        expect(location.searchParams.get('success')).toBe('true');
-        expect(location.searchParams.get('message')).toBe(
-            'You can now login to the application with the new password.'
+        expect(await weak.text()).toContain(
+            '<span id="error-element-re-enter-password" class="ulp-input-error-message" data-error-code="password-policy-not-conformant">The password is too weak</span>'
         );
 
-        expect((await login('bob@example.com', 'NewPassw0rd!')).status).toBe(200);
+        const done = await submit(form, 'NewPassw0rd');
+        expect(done.status).toBe(200);
+        const doneHtml = await done.text();
+        expect(title(doneHtml)).toBe('Password reset successful | Example SPA');
+        expect(doneHtml).toContain('<h1>Password Changed!</h1>');
+        expect(doneHtml).toContain('Your password has been changed successfully.');
+        expect(doneHtml).toContain(
+            `<a class="button" href="https://app.example.com/login?iss=${encodeURIComponent(h.issuer)}">Back to Example SPA</a>`
+        );
+
+        expect((await login('bob@example.com', 'NewPassw0rd')).status).toBe(200);
         const old = await login('bob@example.com', PASSWORD);
         expect(old.status).toBe(403);
         expect(old.body).toEqual({ error: 'invalid_grant', error_description: 'Wrong email or password.' });
@@ -476,22 +535,257 @@ describe('password-change and email-verification tickets', () => {
         expect(user.body.email_verified).toBe(true);
         expect(user.body.last_password_reset).toEqual(expect.any(String));
 
-        const reused = await h.fetch(path);
-        expect(reused.status).toBe(400);
-        expect(await reused.text()).toContain('This link is invalid or has expired');
-        const reusedPost = await postForm(h, path, { password: 'Another0ne!', 're-password': 'Another0ne!' });
-        expect(reusedPost.status).toBe(400);
+        const reused = await open(created.body.ticket);
+        expect(reused.verify.status).toBe(200);
+        const reusedHtml = await reused.verify.text();
+        expect(title(reusedHtml)).toBe('Password reset error | Example SPA');
+        expect(reusedHtml).toContain('<h1>Invalid Link</h1>');
+        expect(reusedHtml).toContain('This link has already been used.');
+        expect(reusedHtml).toContain('>Back to Example SPA</a>');
+        const reusedPost = await submit(form, 'Another0ne!');
+        expect(reusedPost.status).toBe(200);
+        expect(await reusedPost.text()).toContain('<h1>Invalid Link</h1>');
+        expect((await login('bob@example.com', 'Another0ne!')).status).toBe(403);
     });
 
-    it('rejects unknown tickets and tickets for another purpose', async () => {
-        const res = await h.fetch('/lo/reset?ticket=nope');
-        expect(res.status).toBe(400);
-        expect(await res.text()).toContain('This link is invalid or has expired');
+    it('forgets the earlier tickets of a user when a new one is issued', async () => {
+        const body = { user_id: t.users.alice, client_id: t.clients.spa.client_id };
+        const first = await h.mgmt('POST', '/tickets/password-change', body);
+        const second = await h.mgmt('POST', '/tickets/password-change', body);
+
+        // The older link answers like one that never existed: no application is named and none is linked.
+        const stale = await open(first.body.ticket);
+        expect(stale.verify.status).toBe(200);
+        const html = await stale.verify.text();
+        expect(title(html)).toBe('Password reset error | auth0-mock');
+        expect(html).toContain('<h1>Link Expired</h1>');
+        expect(html).toContain(
+            'To reset your password, return to the login page and select &quot;Forgot Your Password&quot; to send a new email.'
+        );
+        expect(html).not.toContain('Back to');
+
+        const current = await open(second.body.ticket);
+        expect(current.verify.status).toBe(302);
+        expect(current.page?.status).toBe(200);
+    });
+
+    it('answers Link Expired for unknown tickets, tickets for another purpose and tickets past their lifetime', async () => {
+        const unknown = await h.fetch('/u/reset-verify?ticket=nope');
+        expect(unknown.status).toBe(200);
+        const unknownHtml = await unknown.text();
+        expect(title(unknownHtml)).toBe('Password reset error | auth0-mock');
+        expect(unknownHtml).toContain('<h1>Link Expired</h1>');
 
         const verification = await h.mgmt('POST', '/tickets/email-verification', { user_id: t.users.alice });
         expect(verification.status).toBe(201);
-        const wrongPurpose = await h.fetch(`/lo/reset?ticket=${ticketOf(verification.body.ticket)}`);
-        expect(wrongPurpose.status).toBe(400);
+        const wrongPurpose = await h.fetch(`/u/reset-verify?ticket=${ticketOf(verification.body.ticket)}`);
+        expect(wrongPurpose.status).toBe(200);
+        expect(await wrongPurpose.text()).toContain('<h1>Link Expired</h1>');
+
+        const unknownState = await h.fetch('/u/reset-password/change?state=nope');
+        expect(unknownState.status).toBe(200);
+        expect(await unknownState.text()).toContain('<h1>Link Expired</h1>');
+
+        const shortLived = await h.mgmt('POST', '/tickets/password-change', {
+            user_id: t.users.alice,
+            client_id: t.clients.spa.client_id,
+            ttl_sec: 1,
+        });
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        const expired = await open(shortLived.body.ticket);
+        expect(expired.verify.status).toBe(200);
+        const expiredHtml = await expired.verify.text();
+        // The ticket still exists, so the page names its application.
+        expect(title(expiredHtml)).toBe('Password reset error | Example SPA');
+        expect(expiredHtml).toContain('<h1>Link Expired</h1>');
+    });
+
+    it('does not use result_url, and names All Applications for a ticket without a client', async () => {
+        const created = await h.mgmt('POST', '/tickets/password-change', {
+            user_id: t.users.alice,
+            result_url: 'http://localhost:3000/done',
+            includeEmailInRedirect: true,
+        });
+        const { form, page } = await open(created.body.ticket);
+        expect(title((await page?.text()) ?? '')).toBe('Reset your password | All Applications');
+        const done = await submit(form, 'Alice!Passw0rd');
+        expect(done.status).toBe(200);
+        expect(done.headers.get('location')).toBeNull();
+        const html = await done.text();
+        expect(title(html)).toBe('Password reset successful | All Applications');
+        expect(html).toContain('<h1>Password Changed!</h1>');
+        expect(html).not.toContain('<a ');
+    });
+
+    it('lets a blocked user set a password without unblocking them', async () => {
+        const dave = await h.mgmt('POST', '/users', {
+            connection: REALM,
+            email: 'dave@example.com',
+            password: PASSWORD,
+            blocked: true,
+        });
+        const created = await h.mgmt('POST', '/tickets/password-change', { user_id: dave.body.user_id });
+        const { form, page } = await open(created.body.ticket);
+        expect(page?.status).toBe(200);
+        expect((await submit(form, 'Dave!Passw0rd')).status).toBe(200);
+
+        const user = await h.mgmt('GET', `/users/${encodeURIComponent(dave.body.user_id)}`);
+        expect(user.body.blocked).toBe(true);
+        expect(user.body.last_password_reset).toEqual(expect.any(String));
+        const denied = await login('dave@example.com', 'Dave!Passw0rd');
+        expect(denied.status).toBe(403);
+        expect(denied.body).toEqual({ error: 'invalid_grant', error_description: 'user is blocked' });
+        // Only the right password is told about the block, so this shows the old one no longer is.
+        expect((await login('dave@example.com', PASSWORD)).body).toEqual({
+            error: 'invalid_grant',
+            error_description: 'Wrong email or password.',
+        });
+    });
+
+    /** A user of their own for a test, so its tickets and password do not depend on other tests. */
+    const newUser = async (name: string, extra: Record<string, unknown> = {}) => {
+        const created = await h.mgmt('POST', '/users', {
+            connection: REALM,
+            email: `${name}@example.com`,
+            password: PASSWORD,
+            ...extra,
+        });
+        expect(created.status).toBe(201);
+        return { id: String(created.body.user_id), email: `${name}@example.com` };
+    };
+    const ticketFor = async (userId: string, extra: Record<string, unknown> = {}) => {
+        const created = await h.mgmt('POST', '/tickets/password-change', { user_id: userId, ...extra });
+        expect(created.status).toBe(201);
+        return String(created.body.ticket);
+    };
+
+    it('keeps the tickets of other users and tickets for another purpose when a new one is issued', async () => {
+        const erin = await newUser('erin', { email_verified: false });
+        const frank = await newUser('frank');
+        const franks = await ticketFor(frank.id);
+        const verification = await h.mgmt('POST', '/tickets/email-verification', { user_id: erin.id });
+        await ticketFor(erin.id);
+        await ticketFor(erin.id);
+
+        expect((await open(franks)).verify.status).toBe(302);
+        const verified = await h.fetch(`/u/email-verification?ticket=${ticketOf(verification.body.ticket)}`);
+        expect(verified.status).toBe(200);
+        expect((await h.mgmt('GET', `/users/${encodeURIComponent(erin.id)}`)).body.email_verified).toBe(true);
+    });
+
+    it('forgets a used ticket too when a new one is issued', async () => {
+        const gina = await newUser('gina');
+        const used = await ticketFor(gina.id, { client_id: t.clients.spa.client_id });
+        expect((await submit((await open(used)).form, 'Gina!Passw0rd')).status).toBe(200);
+        expect(await (await open(used)).verify.text()).toContain('<h1>Invalid Link</h1>');
+
+        await ticketFor(gina.id);
+        const html = await (await open(used)).verify.text();
+        expect(title(html)).toBe('Password reset error | auth0-mock');
+        expect(html).toContain('<h1>Link Expired</h1>');
+    });
+
+    it('keeps the earlier ticket when a request for a new one is refused', async () => {
+        const hana = await newUser('hana');
+        const earlier = await ticketFor(hana.id);
+        const refused = await h.mgmt('POST', '/tickets/password-change', { user_id: hana.id, result_url: 123 });
+        expect(refused.status).toBe(400);
+        const both = await h.mgmt('POST', '/tickets/password-change', {
+            user_id: hana.id,
+            client_id: t.clients.spa.client_id,
+            result_url: 'http://localhost:3000/done',
+        });
+        expect(both.status).toBe(400);
+
+        expect((await open(earlier)).verify.status).toBe(302);
+    });
+
+    it('stops a form that is already open once its ticket is replaced or past its lifetime', async () => {
+        const ivan = await newUser('ivan');
+        const replaced = await open(await ticketFor(ivan.id));
+        expect(replaced.page?.status).toBe(200);
+        await ticketFor(ivan.id);
+        expect(await (await h.fetch(replaced.form)).text()).toContain('<h1>Link Expired</h1>');
+        const late = await submit(replaced.form, 'Ivan!Passw0rd');
+        expect(late.status).toBe(200);
+        expect(await late.text()).toContain('<h1>Link Expired</h1>');
+
+        const shortLived = await open(await ticketFor(ivan.id, { ttl_sec: 1 }));
+        expect(shortLived.page?.status).toBe(200);
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        expect(await (await h.fetch(shortLived.form)).text()).toContain('<h1>Link Expired</h1>');
+        expect(await (await submit(shortLived.form, 'Ivan!Passw0rd')).text()).toContain('<h1>Link Expired</h1>');
+
+        expect((await login(ivan.email, 'Ivan!Passw0rd')).status).toBe(403);
+        expect((await login(ivan.email, PASSWORD)).status).toBe(200);
+    });
+
+    it('removes the tickets of a user with the user', async () => {
+        const first = await h.mgmt('POST', '/users', {
+            connection: REALM,
+            user_id: 'reused-id',
+            email: 'judy@example.com',
+            password: PASSWORD,
+        });
+        const { form } = await open(await ticketFor(first.body.user_id, { mark_email_as_verified: true }));
+        expect((await h.mgmt('DELETE', `/users/${encodeURIComponent(first.body.user_id)}`)).status).toBe(204);
+        // Another person who gets the same identifier must not be reachable through the old link.
+        const second = await h.mgmt('POST', '/users', {
+            connection: REALM,
+            user_id: 'reused-id',
+            email: 'judy@example.com',
+            password: PASSWORD,
+            email_verified: false,
+        });
+        expect(second.body.user_id).toBe(first.body.user_id);
+
+        const late = await submit(form, 'Judy!Passw0rd');
+        expect(late.status).toBe(200);
+        expect(await late.text()).toContain('<h1>Link Expired</h1>');
+        expect((await h.mgmt('GET', `/users/${encodeURIComponent(second.body.user_id)}`)).body.email_verified).toBe(
+            false
+        );
+        expect((await login('judy@example.com', PASSWORD)).status).toBe(200);
+        expect(h.mock.store.passwordResets.has(new URL(form, h.base).searchParams.get('state') ?? '')).toBe(false);
+    });
+
+    it('marks the email as verified only when the ticket asks for it', async () => {
+        const kim = await newUser('kim', { email_verified: false });
+        expect((await submit((await open(await ticketFor(kim.id))).form, 'Kim!Passw0rd1')).status).toBe(200);
+        expect((await h.mgmt('GET', `/users/${encodeURIComponent(kim.id)}`)).body.email_verified).toBe(false);
+
+        const asking = await ticketFor(kim.id, { mark_email_as_verified: true });
+        expect((await submit((await open(asking)).form, 'Kim!Passw0rd2')).status).toBe(200);
+        expect((await h.mgmt('GET', `/users/${encodeURIComponent(kim.id)}`)).body.email_verified).toBe(true);
+    });
+
+    it('ends the lockout after too many failed logins', async () => {
+        const liam = await newUser('liam');
+        let last = await login(liam.email, 'wrong');
+        for (let attempt = 1; attempt < 10 && last.status !== 429; attempt++) last = await login(liam.email, 'wrong');
+        expect(last.status).toBe(429);
+        expect((await login(liam.email, PASSWORD)).status).toBe(429);
+
+        expect((await submit((await open(await ticketFor(liam.id))).form, 'Liam!Passw0rd')).status).toBe(200);
+        expect((await login(liam.email, 'Liam!Passw0rd')).status).toBe(200);
+    });
+
+    it('offers a way back only to a login URI that is a web address', async () => {
+        const mona = await newUser('mona');
+        const app = await h.mgmt('POST', '/clients', {
+            name: 'Scripted',
+            app_type: 'spa',
+            initiate_login_uri: 'javascript:alert(document.domain)//',
+        });
+        expect(app.status).toBe(201);
+        const done = await submit(
+            (await open(await ticketFor(mona.id, { client_id: app.body.client_id }))).form,
+            'Mona!Passw0rd'
+        );
+        const html = await done.text();
+        expect(title(html)).toBe('Password reset successful | Scripted');
+        expect(html).not.toContain('<a ');
+        expect(html).not.toContain('javascript:');
     });
 
     it('marks the email verified through the verification ticket', async () => {

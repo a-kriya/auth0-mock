@@ -18,7 +18,7 @@
       "strategy": "auth0",
       "options": {
         "disable_signup": true,
-        "password_policy": "good",
+        "passwordPolicy": "good",
         "brute_force_protection": true
       },
       "enabled_clients": ["exampleSpaClientId00000000000000", "exampleBackendClientId0000000000"]

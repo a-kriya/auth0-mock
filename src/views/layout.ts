@@ -7,7 +7,10 @@ export function escapeHtml(value: unknown): string {
         .replaceAll("'", '&#39;');
 }
 
-/** Shared chrome resembling Auth0's New Universal Login, with no external assets. */
+/**
+ * Shared chrome resembling Auth0's New Universal Login, with no external assets. The emulator's name is
+ * drawn by the style sheet, so a page's text is exactly what Auth0's page says.
+ */
 export function page(title: string, body: string): string {
     return `<!DOCTYPE html>
 <html lang="en">
@@ -31,12 +34,25 @@ export function page(title: string, body: string): string {
   .error-message { color: #d03c38; font-size: 14px; margin: -8px 0 16px; display: block; }
   .success { color: #0a7f42; font-size: 14px; text-align: center; }
   .brand { text-align: center; font-size: 12px; color: #9a9ba1; margin-top: 24px; }
+  .brand::after { content: "auth0-mock"; }
+  a.button { display: block; text-align: center; text-decoration: none; padding: 14px; border-radius: 3px; background: #635dff; color: #fff; font-size: 16px; }
+  a.button:hover { background: #5750e6; }
+  .ulp-field { position: relative; }
+  .ulp-field .required { color: #d03c38; }
+  .ulp-button-icon { position: absolute; right: 8px; bottom: 26px; width: auto; padding: 4px 8px; background: none; color: #65676e; font-size: 12px; }
+  .ulp-button-icon:hover { background: none; color: #1e212a; }
+  .ulp-input-error-message { color: #d03c38; font-size: 14px; margin: -8px 0 16px; display: block; }
+  .ulp-error-info, .hide { display: none; }
+  .screen-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .password-security { font-size: 14px; color: #65676e; margin: 0 0 16px; }
+  form:focus-within .password-security.hide { display: block; }
+  .password-security ul { margin: 4px 0 0; padding-left: 20px; }
 </style>
 </head>
 <body>
 <main>
 ${body}
-<p class="brand">auth0-mock</p>
+<p class="brand" aria-hidden="true"></p>
 </main>
 </body>
 </html>`;

@@ -415,7 +415,7 @@ exports.onExecutePostLogin = async (event, api) => {
         const browser = await browserLogin(h, codeParams({ state: 'deny-state' }), 'bob@example.com', PASSWORD);
         expect(browser.response.status).toBe(302);
         expect(browser.location.href).toBe(
-            'http://localhost:3000/?error=access_denied&error_description=User+has+no+roles&state=deny-state'
+            'http://localhost:3000/?error=access_denied&error_description=User%20has%20no%20roles&state=deny-state'
         );
         expect(browser.code).toBeNull();
     });
@@ -457,7 +457,7 @@ exports.onExecutePostLogin = async (event, api) => {
         const alice = await browserLogin(h, codeParams({ state: 'revoked' }), 'alice@example.com', PASSWORD);
         expect(alice.response.status).toBe(302);
         expect(alice.location.href).toBe(
-            'http://localhost:3000/?error=access_denied&error_description=Session+revoked+by+policy&state=revoked'
+            'http://localhost:3000/?error=access_denied&error_description=Session%20revoked%20by%20policy&state=revoked'
         );
         expect(alice.sid).toMatch(/^[A-Za-z0-9_-]{32}$/);
         expect(sessionCookies(alice.response)).toEqual([alice.sid, '']);
@@ -465,7 +465,7 @@ exports.onExecutePostLogin = async (event, api) => {
         const silent = await authorize(h, codeParams({ prompt: 'none', state: 'after-revoke' }), alice.sid);
         expect(silent.status).toBe(302);
         expect(silent.headers.get('location')).toBe(
-            'http://localhost:3000/?error=login_required&error_description=Login+required&state=after-revoke'
+            'http://localhost:3000/?error=login_required&error_description=Login%20required&state=after-revoke'
         );
 
         const bob = await browserLogin(h, codeParams(), 'bob@example.com', PASSWORD);
@@ -503,7 +503,7 @@ exports.onExecutePostLogin = async (event, api) => {
 
         const after = await authorize(h, codeParams({ prompt: 'none', state: 'gone' }), browser.sid);
         expect(after.headers.get('location')).toBe(
-            'http://localhost:3000/?error=login_required&error_description=Login+required&state=gone'
+            'http://localhost:3000/?error=login_required&error_description=Login%20required&state=gone'
         );
         const again = await refresh(token);
         expect(again.status).toBe(403);

@@ -1,10 +1,14 @@
 import type { AppContext } from '../context.ts';
 import { oauthError } from '../errors.ts';
-import { findUserByEmail, verifyPassword } from '../model/users.ts';
+import { effectivePassword, passwordPolicyOf, verifyPassword } from '../model/passwords.ts';
+import { findUserByEmail } from '../model/users.ts';
 import type { Entity } from '../store/collection.ts';
 
 export const BRUTE_FORCE_MESSAGE =
     "Your account has been blocked after multiple consecutive login attempts. We've sent you a notification via your preferred contact method with instructions on how to unblock it.";
+
+/** The description of the error a blocked user gets after giving the right password. */
+export const BLOCKED_USER = 'user is blocked';
 
 export interface Credentials {
     connection: Entity;
@@ -32,8 +36,10 @@ function attemptKey(userId: string, ip: string, perIp: boolean): string {
 
 /**
  * Validate database-connection credentials with Auth0's failure semantics: unknown user or wrong
- * password → `invalid_grant`, blocked user → `unauthorized`, too many failures → `too_many_attempts`
- * (and the user is marked `blocked_for` the identifier/IP until unblocked).
+ * password → `invalid_grant` "Wrong email or password.", too many failures → `too_many_attempts` (and the
+ * user is marked `blocked_for` the identifier/IP until unblocked), and a blocked user with the right
+ * password → `invalid_grant` "user is blocked". A blocked user with a wrong password is only told that the
+ * password is wrong, as recorded from a real tenant.
  */
 export function authenticateWithPassword(ctx: AppContext, creds: Credentials): Entity {
     const { store } = ctx;
@@ -56,9 +62,9 @@ export function authenticateWithPassword(ctx: AppContext, creds: Credentials): E
     if (blocks.some((b) => b.identifier === identifier && (!protection.perIp || b.ip === creds.ip))) {
         throw oauthError(429, 'too_many_attempts', BRUTE_FORCE_MESSAGE);
     }
-    if (user.blocked === true) throw oauthError(403, 'invalid_grant', 'user is blocked');
-
-    if (!verifyPassword(user.password_hash, creds.password)) {
+    // A connection that truncates long passwords compares what it stored: the password up to its limit.
+    const password = effectivePassword(passwordPolicyOf(creds.connection), creds.password);
+    if (!verifyPassword(user.password_hash, password)) {
         if (protection.enabled) {
             const key = attemptKey(userId, creds.ip, protection.perIp);
             const attempts = store.loginAttempts.get(key) ?? { count: 0, last: 0 };
@@ -76,6 +82,7 @@ export function authenticateWithPassword(ctx: AppContext, creds: Credentials): E
     }
 
     store.loginAttempts.delete(attemptKey(userId, creds.ip, protection.perIp));
+    if (user.blocked === true) throw oauthError(403, 'invalid_grant', BLOCKED_USER);
     return user;
 }
 
@@ -94,7 +101,11 @@ export function resolveConnection(ctx: AppContext, realm: string | undefined, cl
     const { store } = ctx;
     const name =
         realm ?? (typeof store.tenant.default_directory === 'string' ? store.tenant.default_directory : undefined);
-    const connection = name ? store.connectionByName(name) : store.connections.find((c) => c.strategy === 'auth0');
+    const isEnabled = (c: Entity) =>
+        Array.isArray(c.enabled_clients) && (c.enabled_clients as unknown[]).includes(String(client.client_id));
+    const databases = store.connections.filter((c) => c.strategy === 'auth0');
+    // Without a name, the application's own database connection comes before any other.
+    const connection = name ? store.connectionByName(name) : (databases.find(isEnabled) ?? databases[0]);
     if (!connection) {
         throw realm
             ? oauthError(400, 'invalid_request', `Invalid realm: ${realm}.`)

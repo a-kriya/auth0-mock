@@ -1,6 +1,12 @@
 import { Router, type Request, type Response } from 'express';
 import { runPostLogin } from '../actions/runtime.ts';
-import { authenticateWithPassword, recordLogin, resolveConnection, BRUTE_FORCE_MESSAGE } from '../auth/authenticate.ts';
+import {
+    authenticateWithPassword,
+    recordLogin,
+    resolveConnection,
+    BLOCKED_USER,
+    BRUTE_FORCE_MESSAGE,
+} from '../auth/authenticate.ts';
 import { tenantName, type AppContext } from '../context.ts';
 import { HttpError, oauthError } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
@@ -52,7 +58,9 @@ function str(value: unknown): string | undefined {
 
 /** Deliver an authorization response (success or error) using the transaction's response_mode. */
 function respond(res: Response, tx: AuthorizeTransaction, params: Record<string, string | undefined>): void {
-    const fields = { ...params, ...(tx.state ? { state: tx.state } : {}) };
+    // Auth0 puts `iss`, when it sends one, after the `state`.
+    const { iss, ...rest } = params;
+    const fields = { ...rest, ...(tx.state ? { state: tx.state } : {}), ...(iss ? { iss } : {}) };
     if (tx.response_mode === 'web_message') {
         res.type('html').send(webMessageView(tx.redirect_uri, fields));
         return;
@@ -65,7 +73,8 @@ function respond(res: Response, tx: AuthorizeTransaction, params: Record<string,
     const query = new URLSearchParams(Object.entries(fields).filter((e): e is [string, string] => e[1] !== undefined));
     if (tx.response_mode === 'fragment') url.hash = query.toString();
     else for (const [k, v] of query) url.searchParams.set(k, v);
-    res.redirect(302, url.toString());
+    // Auth0 writes a space as %20, where URLSearchParams writes a plus sign.
+    res.redirect(302, url.toString().replaceAll('+', '%20'));
 }
 
 export function authorizeRoutes(ctx: AppContext): Router {
@@ -239,7 +248,8 @@ export function authorizeRoutes(ctx: AppContext): Router {
         txId: string,
         tx: AuthorizeTransaction,
         username: string | undefined,
-        error: string | undefined
+        error: string | undefined,
+        errorCode?: string
     ) => {
         const client = store.clients.get(tx.client_id);
         const passwordOnly =
@@ -254,6 +264,7 @@ export function authorizeRoutes(ctx: AppContext): Router {
                     passwordOnly,
                     ...(username !== undefined ? { username } : {}),
                     ...(error ? { error } : {}),
+                    ...(errorCode ? { errorCode } : {}),
                 })
             );
     };
@@ -291,13 +302,19 @@ export function authorizeRoutes(ctx: AppContext): Router {
         } catch (error) {
             if (error instanceof HttpError) {
                 const code = error.body.error;
-                const message =
-                    code === 'invalid_grant'
-                        ? 'Wrong email or password'
-                        : code === 'too_many_attempts'
-                          ? BRUTE_FORCE_MESSAGE
-                          : String(error.body.error_description ?? error.message);
-                renderLogin(res, txId, tx, username, message);
+                // A real tenant sends a blocked user back to the application instead of showing the form again.
+                if (error.body.error_description === BLOCKED_USER) {
+                    store.transactions.delete(txId);
+                    respond(res, tx, { error: 'unauthorized', error_description: BLOCKED_USER, iss: ctx.issuer });
+                    return;
+                }
+                const wrong = code === 'invalid_grant';
+                const message = wrong
+                    ? 'Wrong email or password'
+                    : code === 'too_many_attempts'
+                      ? BRUTE_FORCE_MESSAGE
+                      : String(error.body.error_description ?? error.message);
+                renderLogin(res, txId, tx, username, message, wrong ? 'wrong-email-credentials' : undefined);
                 return;
             }
             throw error;

@@ -3,7 +3,8 @@ import { buildClient, buildClientGrant } from '../model/clients.ts';
 import { buildConnection } from '../model/connections.ts';
 import { buildResourceServer, ensureManagementResourceServer } from '../model/resource-servers.ts';
 import { buildRole } from '../model/roles.ts';
-import { buildUser, findUserByEmail, hashPassword, validateUserMetadata } from '../model/users.ts';
+import { newPasswordHash, passwordError, passwordPolicyOf, passwordProblem } from '../model/passwords.ts';
+import { buildUser, findUserByEmail, userConnection, validateUserMetadata } from '../model/users.ts';
 import type { Entity } from './collection.ts';
 import type { Snapshot, Store, TriggerBinding } from './store.ts';
 import { isPlainObject } from '../util/merge.ts';
@@ -131,7 +132,14 @@ function importUser(store: Store, item: Entity): void {
         // Complete record (snapshot export). Re-hash a plain password when one is given.
         user = { ...rest };
         validateUserMetadata(user, 'update');
-        if (typeof password === 'string') user.password_hash = hashPassword(password);
+        if (typeof password === 'string') {
+            // Only a database connection has a policy; the password of any other user is kept as it is.
+            const connection = store.connectionByName(userConnection(user) ?? '');
+            const policy = passwordPolicyOf(connection?.strategy === 'auth0' ? connection : undefined);
+            const problem = passwordProblem(policy, password);
+            if (problem) throw passwordError(problem);
+            user.password_hash = newPasswordHash(policy, password);
+        }
         const now = new Date().toISOString();
         user.created_at ??= now;
         user.updated_at ??= now;

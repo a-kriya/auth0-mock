@@ -44,6 +44,14 @@ export function ticketRoutes(ctx: AppContext): Router {
         }
         const clientId = optionalString(body, 'client_id');
         if (clientId && !store.clients.has(clientId)) throw badRequest(`Client '${clientId}' does not exist`);
+        const resultUrl = optionalString(body, 'result_url');
+        // A real tenant forgets a user's earlier password-change tickets, used or not, when it issues a new
+        // one: their links then answer like one that never existed. Only once the request is known to be valid.
+        if (type === 'password-change') {
+            for (const older of store.tickets.filter((t) => t.type === type && t.user_id === user.user_id)) {
+                store.deleteTicket(String(older.id));
+            }
+        }
         const id = generateId.ticketId();
         const now = Date.now();
         store.tickets.insert({
@@ -51,7 +59,7 @@ export function ticketRoutes(ctx: AppContext): Router {
             type,
             user_id: user.user_id,
             client_id: clientId,
-            result_url: optionalString(body, 'result_url'),
+            result_url: resultUrl,
             mark_email_as_verified: body.mark_email_as_verified === true,
             include_email_in_redirect: body.includeEmailInRedirect === true,
             created_at: now,
@@ -61,7 +69,7 @@ export function ticketRoutes(ctx: AppContext): Router {
     };
 
     router.post('/tickets/password-change', requireScope('create:user_tickets'), (req, res) => {
-        res.status(201).json(createTicket('password-change', ensureBody(req.body), 'lo/reset'));
+        res.status(201).json(createTicket('password-change', ensureBody(req.body), 'u/reset-verify'));
     });
 
     router.post('/tickets/email-verification', requireScope('create:user_tickets'), (req, res) => {

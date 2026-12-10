@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
 import { badRequest, connectionNotFound } from '../../errors.ts';
 import { assertClientsExist, buildConnection, enabledClientsOf } from '../../model/connections.ts';
+import { normalizePasswordSettings } from '../../model/passwords.ts';
 import { applyFields, ensureBody, optionalStringArray } from '../../model/validate.ts';
 import { isPlainObject } from '../../util/merge.ts';
 import { pageResponse, paginate, parsePageQuery } from '../../util/pagination.ts';
@@ -60,6 +61,10 @@ export function connectionRoutes(ctx: AppContext): Router {
         if (enabled) assertClientsExist(store, enabled);
         if ('options' in changes && !isPlainObject(changes.options)) {
             throw badRequest("Payload validation error: 'options' must be an object");
+        }
+        // The options are replaced as a whole, so the password settings are those of this request alone.
+        if (isPlainObject(changes.options) && store.connections.require(id).strategy === 'auth0') {
+            changes.options = normalizePasswordSettings(changes.options, false);
         }
         res.json(store.connections.patch(id, changes));
     });

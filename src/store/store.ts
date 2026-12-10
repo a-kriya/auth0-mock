@@ -302,6 +302,14 @@ export class Store {
     readonly refreshTokens = new Map<string, RefreshTokenRecord>();
     readonly loginAttempts = new Map<string, LoginAttempts>();
     readonly userBlocks = new Map<string, UserBlock[]>();
+    /** `state` of an opened password-change ticket → ticket id. */
+    readonly passwordResets = new Map<string, string>();
+
+    /** Remove a ticket together with the `state` of every page opened for it. */
+    deleteTicket(id: string): void {
+        this.tickets.delete(id);
+        for (const [state, ticketId] of this.passwordResets) if (ticketId === id) this.passwordResets.delete(state);
+    }
 
     reset(): void {
         this.tenant = defaultTenant();
@@ -335,6 +343,7 @@ export class Store {
             this.refreshTokens,
             this.loginAttempts,
             this.userBlocks,
+            this.passwordResets,
         ]) {
             m.clear();
         }

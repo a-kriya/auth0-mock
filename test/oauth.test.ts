@@ -88,8 +88,7 @@ describe('POST /oauth/token', () => {
             expect(res.status).toBe(403);
             expect(res.body).toEqual({
                 error: 'access_denied',
-                error_description:
-                    'Client is not authorized to access "https://other.example.com". You need to create a "client-grant" associated to this API.',
+                error_description: `Client "${t.clients.backend.client_id}" is not authorized to access resource server "https://other.example.com". You need to create a "client-grant" associated to this API.`,
             });
         });
 
@@ -98,7 +97,7 @@ describe('POST /oauth/token', () => {
             expect(res.status).toBe(403);
             expect(res.body).toEqual({
                 error: 'access_denied',
-                error_description: 'Service not found: https://unknown.example.com',
+                error_description: 'Service not enabled within domain: https://unknown.example.com',
             });
         });
 
@@ -107,7 +106,7 @@ describe('POST /oauth/token', () => {
             expect(res.status).toBe(403);
             expect(res.body).toEqual({
                 error: 'access_denied',
-                error_description: 'Non-global clients are not allowed access to APIv1',
+                error_description: 'No audience parameter was provided, and no default audience has been configured',
             });
         });
 
@@ -141,7 +140,7 @@ describe('POST /oauth/token', () => {
         it('rejects a missing client_id', async () => {
             const res = await h.token({ grant_type: 'client_credentials', audience: API_AUDIENCE });
             expect(res.status).toBe(401);
-            expect(res.body).toEqual({ error: 'invalid_client', error_description: 'Missing client_id' });
+            expect(res.body).toEqual(UNAUTHORIZED_CLIENT);
         });
 
         it('rejects a grant type the client is not allowed to use', async () => {
@@ -154,6 +153,7 @@ describe('POST /oauth/token', () => {
             expect(res.body).toEqual({
                 error: 'unauthorized_client',
                 error_description: "Grant type 'client_credentials' not allowed for the client.",
+                error_uri: 'https://auth0.com/docs/clients/client-grant-types',
             });
         });
 
@@ -353,7 +353,7 @@ describe('POST /oauth/token', () => {
             try {
                 const res = await passwordRealm('bob@example.com', PASSWORD);
                 expect(res.status).toBe(403);
-                expect(res.body).toEqual({ error: 'unauthorized', error_description: 'user is blocked' });
+                expect(res.body).toEqual({ error: 'invalid_grant', error_description: 'user is blocked' });
             } finally {
                 await h.mgmt('PATCH', `/users/${encodeURIComponent(t.users.bob)}`, { blocked: false });
             }
@@ -362,8 +362,8 @@ describe('POST /oauth/token', () => {
 
         it('rejects an unknown realm', async () => {
             const res = await passwordRealm('alice@example.com', PASSWORD, { realm: 'nope' });
-            expect(res.status).toBe(403);
-            expect(res.body).toEqual({ error: 'invalid_request', error_description: "Unknown realm 'nope'" });
+            expect(res.status).toBe(400);
+            expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Invalid realm: nope.' });
         });
 
         it('rejects a client the connection is not enabled for', async () => {
@@ -538,22 +538,19 @@ describe('POST /oauth/token', () => {
             const login = await passwordRealm('alice@example.com', PASSWORD, { scope: 'read:things' });
             const res = await userinfo(login.body.access_token);
             expect(res.status).toBe(401);
-            expect(await res.json()).toEqual({
-                error: 'invalid_token',
-                error_description: 'Token is not valid for userinfo',
-            });
+            expect(await res.text()).toBe('Unauthorized');
         });
 
         it('rejects requests without a bearer token', async () => {
             const res = await userinfo();
             expect(res.status).toBe(401);
-            expect(await res.json()).toEqual({ error: 'invalid_token', error_description: 'Missing bearer token' });
+            expect(await res.text()).toBe('Unauthorized');
         });
 
         it('rejects a token it did not sign', async () => {
             const res = await userinfo('eyJhbGciOiJSUzI1NiJ9.e30.invalid');
             expect(res.status).toBe(401);
-            expect(await res.json()).toEqual({ error: 'invalid_token', error_description: 'Invalid or expired token' });
+            expect(await res.text()).toBe('Unauthorized');
         });
     });
 });

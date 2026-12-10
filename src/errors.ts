@@ -58,6 +58,11 @@ export const roleNotFound = (): HttpError => mgmtError(404, 'The role does not e
 export const actionNotFound = (): HttpError => mgmtError(404, 'That action does not exist.');
 
 /** Authentication API (OAuth 2.0) error envelope. */
-export function oauthError(status: number, error: string, description: string): HttpError {
-    return new HttpError(status, { error, error_description: description });
+export function oauthError(
+    status: number,
+    error: string,
+    description: string,
+    extra: Record<string, unknown> = {}
+): HttpError {
+    return new HttpError(status, { error, error_description: description, ...extra });
 }

@@ -75,7 +75,7 @@ export function grantedClientScopes(ctx: AppContext, client: Entity, audience: s
         throw oauthError(
             403,
             'access_denied',
-            `Client is not authorized to access "${audience}". You need to create a "client-grant" associated to this API.`
+            `Client "${String(client.client_id)}" is not authorized to access resource server "${audience}". You need to create a "client-grant" associated to this API.`
         );
     }
     const allowed = grantScopes(grant);
@@ -128,7 +128,9 @@ export async function issueTokens(ctx: AppContext, options: IssueOptions): Promi
     const store = ctx.store;
     const resourceServer = options.audience ? store.resourceServerByIdentifier(options.audience) : undefined;
     if (options.audience && !resourceServer) {
-        throw oauthError(403, 'access_denied', `Service not found: ${options.audience}`);
+        throw user
+            ? oauthError(400, 'invalid_request', 'invalid audience specified for password grant exchange')
+            : oauthError(403, 'access_denied', `Service not enabled within domain: ${options.audience}`);
     }
 
     let scopes: string[];
@@ -136,8 +138,13 @@ export async function issueTokens(ctx: AppContext, options: IssueOptions): Promi
     if (user) {
         ({ scopes, permissions } = grantedUserScopes(ctx, user, resourceServer, options.scope));
     } else {
-        if (!options.audience)
-            throw oauthError(403, 'access_denied', 'Non-global clients are not allowed access to APIv1');
+        if (!options.audience) {
+            throw oauthError(
+                403,
+                'access_denied',
+                'No audience parameter was provided, and no default audience has been configured'
+            );
+        }
         scopes = grantedClientScopes(ctx, client, options.audience, options.scope);
     }
     if (options.scopeAdjustments) {

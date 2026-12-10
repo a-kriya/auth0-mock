@@ -345,18 +345,19 @@ export function authorizeRoutes(ctx: AppContext): Router {
     router.get('/userinfo', async (req, res) => {
         const header = req.headers.authorization;
         const token = header?.startsWith('Bearer ') ? header.slice(7) : str(req.query.access_token);
-        if (!token) throw oauthError(401, 'invalid_token', 'Missing bearer token');
+        // Auth0 answers every rejected token with the plain text "Unauthorized".
+        const reject = () => void res.status(401).type('text/plain').send('Unauthorized');
+        if (!token) return reject();
         let payload;
         try {
             payload = await verifyAccessToken(ctx, token);
         } catch {
-            throw oauthError(401, 'invalid_token', 'Invalid or expired token');
+            return reject();
         }
         const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-        if (!audiences.includes(`${ctx.issuer}userinfo`))
-            throw oauthError(401, 'invalid_token', 'Token is not valid for userinfo');
+        if (!audiences.includes(`${ctx.issuer}userinfo`)) return reject();
         const user = payload.sub ? store.users.get(payload.sub) : undefined;
-        if (!user) throw oauthError(401, 'invalid_token', 'Unknown subject');
+        if (!user) return reject();
         const scopes = new Set(splitScope(payload.scope));
         const claims: Record<string, unknown> = { sub: user.user_id };
         if (scopes.has('profile')) {

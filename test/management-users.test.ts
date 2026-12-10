@@ -479,7 +479,7 @@ describe('Users', () => {
         expect(blocked.body.blocked).toBe(true);
         const refused = await login('dave@example.com', PASSWORD);
         expect(refused.status).toBe(403);
-        expect(refused.body).toEqual({ error: 'unauthorized', error_description: 'user is blocked' });
+        expect(refused.body).toEqual({ error: 'invalid_grant', error_description: 'user is blocked' });
     });
 
     it('GET /users-by-email is case-insensitive and supports fields', async () => {

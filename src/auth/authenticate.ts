@@ -56,7 +56,7 @@ export function authenticateWithPassword(ctx: AppContext, creds: Credentials): E
     if (blocks.some((b) => b.identifier === identifier && (!protection.perIp || b.ip === creds.ip))) {
         throw oauthError(429, 'too_many_attempts', BRUTE_FORCE_MESSAGE);
     }
-    if (user.blocked === true) throw oauthError(403, 'unauthorized', 'user is blocked');
+    if (user.blocked === true) throw oauthError(403, 'invalid_grant', 'user is blocked');
 
     if (!verifyPassword(user.password_hash, creds.password)) {
         if (protection.enabled) {
@@ -96,11 +96,9 @@ export function resolveConnection(ctx: AppContext, realm: string | undefined, cl
         realm ?? (typeof store.tenant.default_directory === 'string' ? store.tenant.default_directory : undefined);
     const connection = name ? store.connectionByName(name) : store.connections.find((c) => c.strategy === 'auth0');
     if (!connection) {
-        throw oauthError(
-            403,
-            'invalid_request',
-            realm ? `Unknown realm '${realm}'` : 'No default directory configured'
-        );
+        throw realm
+            ? oauthError(400, 'invalid_request', `Invalid realm: ${realm}.`)
+            : oauthError(403, 'invalid_request', 'No default directory configured');
     }
     const enabled = Array.isArray(connection.enabled_clients) ? (connection.enabled_clients as string[]) : [];
     if (!enabled.includes(String(client.client_id))) {

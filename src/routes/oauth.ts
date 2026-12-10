@@ -36,7 +36,7 @@ export function resolveClient(ctx: AppContext, req: Request, body: Entity): Enti
             clientSecret ??= decodeURIComponent(decoded.slice(separator + 1));
         }
     }
-    if (!clientId) throw oauthError(401, 'invalid_client', 'Missing client_id');
+    if (!clientId) throw oauthError(401, 'access_denied', 'Unauthorized');
     const client = ctx.store.clients.get(clientId);
     if (!client) throw oauthError(401, 'access_denied', 'Unauthorized');
     const confidential = client.token_endpoint_auth_method !== 'none';
@@ -59,7 +59,9 @@ export function oauthRoutes(ctx: AppContext): Router {
         if (!grantType) throw oauthError(400, 'invalid_request', 'Missing required parameter: grant_type');
         const client = resolveClient(ctx, req, body);
         if (!clientGrantTypes(client).includes(grantType)) {
-            throw oauthError(403, 'unauthorized_client', `Grant type '${grantType}' not allowed for the client.`);
+            throw oauthError(403, 'unauthorized_client', `Grant type '${grantType}' not allowed for the client.`, {
+                error_uri: 'https://auth0.com/docs/clients/client-grant-types',
+            });
         }
         const audience = typeof body.audience === 'string' && body.audience ? body.audience : undefined;
         const requestedScopes = splitScope(body.scope);
@@ -76,6 +78,9 @@ export function oauthRoutes(ctx: AppContext): Router {
                 const password = typeof body.password === 'string' ? body.password : undefined;
                 if (!username) throw oauthError(400, 'invalid_request', 'Missing required parameter: username');
                 if (!password) throw oauthError(400, 'invalid_request', 'Missing required parameter: password');
+                if (grantType === PASSWORD_REALM && typeof body.realm !== 'string') {
+                    throw oauthError(400, 'invalid_request', 'Missing required parameter: realm');
+                }
                 const realm = grantType === PASSWORD_REALM && typeof body.realm === 'string' ? body.realm : undefined;
                 const connection = resolveConnection(ctx, realm, client);
                 const user = authenticateWithPassword(ctx, { connection, username, password, ip: request.ip });

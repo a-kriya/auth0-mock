@@ -1,4 +1,4 @@
-import { badRequest, conflict, notFound } from '../errors.ts';
+import { actionNotFound, badRequest, mgmtError, notFound } from '../errors.ts';
 import type { Entity } from '../store/collection.ts';
 import { generateId } from '../store/ids.ts';
 import type { Store, TriggerBinding } from '../store/store.ts';
@@ -91,6 +91,9 @@ function parseSecrets(input: unknown, previous: Secret[] = []): Secret[] {
 }
 
 function parseTriggers(input: unknown): Entity[] {
+    if (input === undefined) {
+        throw badRequest("Payload validation error: 'Missing required property: supported_triggers'.");
+    }
     if (!Array.isArray(input) || input.length === 0) {
         throw badRequest("Payload validation error: 'supported_triggers' must be a non-empty array");
     }
@@ -99,7 +102,7 @@ function parseTriggers(input: unknown): Entity[] {
             throw badRequest("Payload validation error: every trigger requires an 'id'");
         }
         const known = TRIGGERS.find((k) => k.id === t.id && (t.version === undefined || k.version === t.version));
-        if (!known) throw badRequest(`Unknown trigger '${t.id}' ${t.version ?? ''}`.trim(), 'invalid_trigger');
+        if (!known) throw badRequest('This trigger is not supported.', 'feature_not_enabled');
         return { id: t.id, version: known.version };
     });
 }
@@ -142,7 +145,7 @@ export function publicVersion(version: Entity): Entity {
 export function buildAction(store: Store, input: Entity): Entity {
     const name = requireString(input, 'name');
     if (store.actions.find((a) => a.name === name)) {
-        throw conflict(`An action with the name '${name}' already exists`, 'action_conflict');
+        throw mgmtError(409, 'That action name has already been taken.');
     }
     const now = new Date().toISOString();
     const triggers = parseTriggers(input.supported_triggers);
@@ -169,7 +172,7 @@ export function updateAction(store: Store, id: string, input: Entity): Entity {
     const name = optionalString(input, 'name');
     if (name !== undefined && name !== current.name) {
         if (store.actions.find((a) => a.name === name)) {
-            throw conflict(`An action with the name '${name}' already exists`, 'action_conflict');
+            throw mgmtError(409, 'That action name has already been taken.');
         }
         changes.name = name;
     }
@@ -231,7 +234,7 @@ export function deleteAction(store: Store, id: string, force: boolean): void {
         bs.some((b) => (b.action as Entity).id === id)
     );
     if (bound.length > 0 && !force) {
-        throw badRequest('The action is bound to a trigger; unbind it or use force=true', 'action_bound');
+        throw mgmtError(409, 'Unable to delete an action bound to a trigger.');
     }
     for (const [trigger, bindings] of bound) {
         store.triggerBindings.set(
@@ -256,9 +259,9 @@ export function replaceBindings(store: Store, triggerId: string, input: unknown)
         const refValue = ref.value;
         const action =
             ref.type === 'action_name' ? store.actions.find((a) => a.name === refValue) : store.actions.get(refValue);
-        if (!action) throw badRequest(`Action '${refValue}' does not exist`, 'inexistent_action');
+        if (!action) throw actionNotFound();
         if (!isPlainObject(action.deployed_version)) {
-            throw badRequest(`Action '${action.name}' must be deployed before it can be bound`, 'action_not_deployed');
+            throw mgmtError(400, 'Trying to create a binding for an action that has not been deployed yet.');
         }
         if (!(action.supported_triggers as Entity[]).some((t) => t.id === triggerId)) {
             throw badRequest(`Action '${action.name}' does not support trigger '${triggerId}'`, 'invalid_trigger');

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import type { AppContext } from '../../context.ts';
-import { actionNotFound, notFound } from '../../errors.ts';
+import { actionNotFound, mgmtError, notFound } from '../../errors.ts';
 import {
     TRIGGERS,
     buildAction,
@@ -103,7 +103,12 @@ export function actionRoutes(ctx: AppContext): Router {
 
     router.get('/actions/triggers/:trigger/bindings', requireScope('read:actions'), (req, res) => {
         const trigger = param(req, 'trigger');
-        if (!TRIGGERS.some((t) => t.id === trigger)) throw notFound(`Unknown trigger '${trigger}'`, 'invalid_trigger');
+        if (!TRIGGERS.some((t) => t.id === trigger)) {
+            throw mgmtError(
+                400,
+                'invalid ListActionBindingsRequest.TriggerType: value must not be in list [UNSPECIFIED]'
+            );
+        }
         const bindings = store.triggerBindings.get(trigger) ?? [];
         res.json(actionsPage(bindings, req.query as Record<string, unknown>, 'bindings'));
     });

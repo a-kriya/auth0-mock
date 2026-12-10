@@ -526,7 +526,9 @@ exports.onExecutePostLogin = async (event, api) => {
             bindings: [{ ref: { type: 'action_id', value: created.body.id } }],
         });
         expect(bindUndeployed.status).toBe(400);
-        expect(bindUndeployed.body.errorCode).toBe('action_not_deployed');
+        expect(bindUndeployed.body.message).toBe(
+            'Trying to create a binding for an action that has not been deployed yet.'
+        );
         expect((await login('alice@example.com')).status).toBe(200);
 
         // Deployed but unbound: does not run.

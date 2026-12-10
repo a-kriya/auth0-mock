@@ -86,14 +86,13 @@ describe('Actions', () => {
         expect(duplicate.body).toEqual({
             statusCode: 409,
             error: 'Conflict',
-            message: "An action with the name 'Add claims' already exists",
-            errorCode: 'action_conflict',
+            message: 'That action name has already been taken.',
         });
 
         const noTriggers = await h.mgmt('POST', '/actions/actions', { name: 'x' });
         expect(noTriggers.status).toBe(400);
         expect(noTriggers.body.message).toBe(
-            "Payload validation error: 'supported_triggers' must be a non-empty array"
+            "Payload validation error: 'Missing required property: supported_triggers'."
         );
         expect((await h.mgmt('POST', '/actions/actions', { name: 'x', supported_triggers: [] })).status).toBe(400);
 
@@ -105,15 +104,15 @@ describe('Actions', () => {
         expect(unknownTrigger.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Unknown trigger 'nope'",
-            errorCode: 'invalid_trigger',
+            message: 'This trigger is not supported.',
+            errorCode: 'feature_not_enabled',
         });
         const unknownVersion = await h.mgmt('POST', '/actions/actions', {
             name: 'x',
             supported_triggers: [{ id: 'post-login', version: 'v9' }],
         });
         expect(unknownVersion.status).toBe(400);
-        expect(unknownVersion.body.message).toBe("Unknown trigger 'post-login' v9");
+        expect(unknownVersion.body.message).toBe('This trigger is not supported.');
 
         const badSecrets = await h.mgmt('POST', '/actions/actions', {
             name: 'x',
@@ -239,12 +238,12 @@ describe('Actions', () => {
 
         const clash = await h.mgmt('PATCH', `/actions/actions/${action.id}`, { name: 'Minimal' });
         expect(clash.status).toBe(409);
-        expect(clash.body.errorCode).toBe('action_conflict');
+        expect(clash.body.message).toBe('That action name has already been taken.');
         const badTrigger = await h.mgmt('PATCH', `/actions/actions/${action.id}`, {
             supported_triggers: [{ id: 'nope' }],
         });
         expect(badTrigger.status).toBe(400);
-        expect(badTrigger.body.errorCode).toBe('invalid_trigger');
+        expect(badTrigger.body.errorCode).toBe('feature_not_enabled');
         expect((await h.mgmt('PATCH', `/actions/actions/${action.id}`, { code: 42 })).status).toBe(400);
         expect((await h.mgmt('PATCH', '/actions/actions/nope', { name: 'x' })).status).toBe(404);
         expect((await h.mgmt('GET', `/actions/actions/${action.id}`)).body.name).toBe('Add claims v2');
@@ -380,8 +379,7 @@ describe('Actions', () => {
         expect(undeployed.body).toEqual({
             statusCode: 400,
             error: 'Bad Request',
-            message: "Action 'Minimal' must be deployed before it can be bound",
-            errorCode: 'action_not_deployed',
+            message: 'Trying to create a binding for an action that has not been deployed yet.',
         });
 
         const unsupported = await h.mgmt('PATCH', '/actions/triggers/credentials-exchange/bindings', {
@@ -398,12 +396,11 @@ describe('Actions', () => {
         const unknownAction = await h.mgmt('PATCH', '/actions/triggers/post-login/bindings', {
             bindings: [{ ref: { type: 'action_id', value: 'nope' } }],
         });
-        expect(unknownAction.status).toBe(400);
+        expect(unknownAction.status).toBe(404);
         expect(unknownAction.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: "Action 'nope' does not exist",
-            errorCode: 'inexistent_action',
+            statusCode: 404,
+            error: 'Not Found',
+            message: 'That action does not exist.',
         });
 
         const unknownTrigger = await h.mgmt('PATCH', '/actions/triggers/nope/bindings', { bindings: [] });
@@ -415,8 +412,12 @@ describe('Actions', () => {
             errorCode: 'invalid_trigger',
         });
         const unknownTriggerGet = await h.mgmt('GET', '/actions/triggers/nope/bindings');
-        expect(unknownTriggerGet.status).toBe(404);
-        expect(unknownTriggerGet.body).toEqual(unknownTrigger.body);
+        expect(unknownTriggerGet.status).toBe(400);
+        expect(unknownTriggerGet.body).toEqual({
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'invalid ListActionBindingsRequest.TriggerType: value must not be in list [UNSPECIFIED]',
+        });
 
         const notArray = await h.mgmt('PATCH', '/actions/triggers/post-login/bindings', { bindings: 'x' });
         expect(notArray.status).toBe(400);
@@ -434,15 +435,14 @@ describe('Actions', () => {
 
     it('DELETE refuses a bound action unless force=true, then removes its binding', async () => {
         const refused = await h.mgmt('DELETE', `/actions/actions/${action.id}`);
-        expect(refused.status).toBe(400);
+        expect(refused.status).toBe(409);
         expect(refused.body).toEqual({
-            statusCode: 400,
-            error: 'Bad Request',
-            message: 'The action is bound to a trigger; unbind it or use force=true',
-            errorCode: 'action_bound',
+            statusCode: 409,
+            error: 'Conflict',
+            message: 'Unable to delete an action bound to a trigger.',
         });
         expect((await h.mgmt('GET', `/actions/actions/${action.id}`)).status).toBe(200);
-        expect((await h.mgmt('DELETE', `/actions/actions/${action.id}?force=false`)).status).toBe(400);
+        expect((await h.mgmt('DELETE', `/actions/actions/${action.id}?force=false`)).status).toBe(409);
 
         const forced = await h.mgmt('DELETE', `/actions/actions/${action.id}?force=true`);
         expect(forced.status).toBe(204);
